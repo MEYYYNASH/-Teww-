@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -32,63 +33,47 @@ class GitHubUpdateChecker(
 ) {
     suspend fun checkForUpdates(currentVersionName: String): UpdateCheckResult =
         withContext(Dispatchers.IO) {
-            val request = Request.Builder()
-                .url(AppConfig.GITHUB_RELEASES_API_URL)
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "Teww-Android/$currentVersionName")
-                .build()
-
             try {
-                client.newCall(request).execute().use { response ->
-                    if (response.code == 404) {
-                        return@withContext UpdateCheckResult.Error(
-                            "No published releases found yet for ${AppConfig.GITHUB_REPO}."
-                        )
-                    }
-                    if (!response.isSuccessful) {
-                        return@withContext UpdateCheckResult.Error(
-                            "GitHub returned HTTP ${response.code}. Please try again later."
-                        )
-                    }
+                val json = fetchSingleRelease(AppConfig.GITHUB_RELEASES_API_URL, currentVersionName)
+                    ?: fetchFirstReleaseFromList(currentVersionName)
+                    ?: return@withContext UpdateCheckResult.Error(
+                        "No published releases found yet for ${AppConfig.GITHUB_REPO}."
+                    )
 
-                    val body = response.body?.string().orEmpty()
-                    val json = JSONObject(body)
-                    val tagName = json.optString("tag_name").trim()
-                    if (tagName.isBlank()) {
-                        return@withContext UpdateCheckResult.Error("Release response had no version tag.")
-                    }
+                val tagName = json.optString("tag_name").trim()
+                if (tagName.isBlank()) {
+                    return@withContext UpdateCheckResult.Error("Release response had no version tag.")
+                }
 
-                    val releaseTitle = json.optString("name").trim().ifBlank { tagName }
-                    val notes = json.optString("body").trim()
-                        .ifBlank { "Bug fixes and performance improvements." }
-                    val htmlUrl = json.optString("html_url").trim()
+                val releaseTitle = json.optString("name").trim().ifBlank { tagName }
+                val notes = json.optString("body").trim()
+                    .ifBlank { "Bug fixes and performance improvements." }
+                val htmlUrl = json.optString("html_url").trim()
 
-                    // Prefer a direct APK asset URL if attached, otherwise open the GitHub Release page
-                    var apkUrl: String? = null
-                    val assets = json.optJSONArray("assets")
-                    if (assets != null) {
-                        for (i in 0 until assets.length()) {
-                            val asset = assets.optJSONObject(i) ?: continue
-                            val name = asset.optString("name").lowercase()
-                            val url = asset.optString("browser_download_url")
-                            if (name.endsWith(".apk") && url.startsWith("https://")) {
-                                apkUrl = url
-                                break
-                            }
+                var apkUrl: String? = null
+                val assets = json.optJSONArray("assets")
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        val name = asset.optString("name").lowercase()
+                        val url = asset.optString("browser_download_url")
+                        if (name.endsWith(".apk") && url.startsWith("https://")) {
+                            apkUrl = url
+                            break
                         }
                     }
+                }
 
-                    val normalizedLatest = tagName.removePrefix("v").removePrefix("V")
-                    if (isNewerVersion(normalizedLatest, currentVersionName)) {
-                        UpdateCheckResult.UpdateAvailable(
-                            latestVersion = normalizedLatest,
-                            releaseTitle = releaseTitle,
-                            releaseNotes = notes,
-                            downloadUrl = apkUrl ?: htmlUrl
-                        )
-                    } else {
-                        UpdateCheckResult.UpToDate(currentVersionName)
-                    }
+                val normalizedLatest = tagName.removePrefix("v").removePrefix("V")
+                if (isNewerVersion(normalizedLatest, currentVersionName)) {
+                    UpdateCheckResult.UpdateAvailable(
+                        latestVersion = normalizedLatest,
+                        releaseTitle = releaseTitle,
+                        releaseNotes = notes,
+                        downloadUrl = apkUrl ?: htmlUrl
+                    )
+                } else {
+                    UpdateCheckResult.UpToDate(currentVersionName)
                 }
             } catch (e: Exception) {
                 UpdateCheckResult.Error(
@@ -96,6 +81,34 @@ class GitHubUpdateChecker(
                 )
             }
         }
+
+    private fun fetchSingleRelease(url: String, currentVersionName: String): JSONObject? {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "TEWW-Music-Android/$currentVersionName")
+            .build()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) null else JSONObject(body)
+        }
+    }
+
+    private fun fetchFirstReleaseFromList(currentVersionName: String): JSONObject? {
+        val listUrl = "https://api.github.com/repos/${AppConfig.GITHUB_REPO}/releases?per_page=1"
+        val request = Request.Builder()
+            .url(listUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "TEWW-Music-Android/$currentVersionName")
+            .build()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            val body = response.body?.string().orEmpty()
+            val arr = JSONArray(body)
+            if (arr.length() > 0) arr.optJSONObject(0) else null
+        }
+    }
 
     companion object {
         fun isNewerVersion(latestRaw: String, currentRaw: String): Boolean {

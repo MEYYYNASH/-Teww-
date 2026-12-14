@@ -28,47 +28,71 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
-      - name: Provision debug keystore
+      - name: Restore cached debug keystore (fallback when debug.keystore.base64 is absent)
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: teww-stable-debug-keystore-v1
+
+      - name: Provision stable debug keystore
         run: |
-          if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
-            else
-              keytool -genkeypair -v -keystore debug.keystore \
-                -storepass android -alias androiddebugkey -keypass android \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+            echo "Using repository debug.keystore.base64 (stable signature)."
+          elif [ -f debug.keystore ]; then
+            echo "Using cached debug.keystore (stable signature)."
+          else
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=TEWW Music Debug,O=TEWW,C=US"
+            echo "Generated initial debug.keystore (will be cached for future builds)."
           fi
+
+      - name: Extract app version
+        id: ver
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*.*?"\K[0-9]+\.[0-9]+\.[0-9]+' app/build.gradle.kts | head -n 1)
+          VERSION="${VERSION:-1.2.0}"
+          CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Run unit and Robolectric tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.version }}
+          VERSION_CODE: ${{ steps.ver.outputs.code }}
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Prepare named Debug APK
+      - name: Prepare named APK
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
         run: |
           mkdir -p dist-debug
-          cp app/build/outputs/apk/debug/app-debug.apk dist-debug/Teww-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "dist-debug/TEWW-Music-${TAG}.apk"
 
-      - name: Upload Debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: teww-debug-${{ github.sha }}
-          path: dist-debug/Teww-debug.apk
+          name: teww-music-${{ steps.ver.outputs.tag }}-${{ github.sha }}
+          path: dist-debug/TEWW-Music-${{ steps.ver.outputs.tag }}.apk
           if-no-files-found: error
 
-      - name: Publish rolling Debug APK to Releases
+      - name: Publish versioned APK to GitHub Releases
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-debug
-          name: Teww Latest Debug
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: TEWW Music ${{ steps.ver.outputs.tag }}
           body: |
-            Automated debug APK built from commit `${{ github.sha }}`.
-            For signed production releases, push a version tag (e.g. `v1.0.0`).
-          prerelease: true
-          make_latest: "false"
+            Automated build of **TEWW Music ${{ steps.ver.outputs.tag }}** (build #${{ steps.ver.outputs.code }}, commit `${{ github.sha }}`).
+
+            > Note: If upgrading from an older APK signed with a different key shows "App not installed as package conflicts with an existing package", uninstall the old TEWW Music app once and install this APK. Future updates from this repo will install directly over it.
+          prerelease: false
+          make_latest: "true"
           fail_on_unmatched_files: true
-          files: dist-debug/Teww-debug.apk
+          files: dist-debug/TEWW-Music-${{ steps.ver.outputs.tag }}.apk

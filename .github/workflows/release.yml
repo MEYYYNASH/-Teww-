@@ -40,8 +40,16 @@ jobs:
         run: |
           TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
+          CODE=$((100 + GITHUB_RUN_NUMBER))
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached debug keystore (fallback when release secrets and debug.keystore.base64 are absent)
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: teww-stable-debug-keystore-v1
 
       - name: Detect signing mode
         id: signing
@@ -53,15 +61,13 @@ jobs:
             printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/release.jks"
           else
             echo "signed_release=false" >> "$GITHUB_OUTPUT"
-            if [ ! -f debug.keystore ]; then
-              if [ -f debug.keystore.base64 ]; then
-                tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
-              else
-                keytool -genkeypair -v -keystore debug.keystore \
-                  -storepass android -alias androiddebugkey -keypass android \
-                  -keyalg RSA -keysize 2048 -validity 10000 \
-                  -dname "CN=Android Debug,O=Android,C=US"
-              fi
+            if [ -f debug.keystore.base64 ]; then
+              tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+            elif [ ! -f debug.keystore ]; then
+              keytool -genkeypair -v -keystore debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=TEWW Music Debug,O=TEWW,C=US"
             fi
           fi
 
@@ -73,15 +79,15 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
-          VERSION_CODE: ${{ github.run_number }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
-      - name: Build installable Debug APK (fallback when release secrets are not configured)
+      - name: Build installable APK (stable debug keystore fallback)
         if: steps.signing.outputs.signed_release != 'true'
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
-          VERSION_CODE: ${{ github.run_number }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           ./gradlew :app:assembleDebug --stacktrace
 
@@ -96,8 +102,8 @@ jobs:
             cp app/build/outputs/bundle/release/app-release.aab "release-dist/TEWW-Music-${TAG}.aab"
             (cd release-dist && sha256sum "TEWW-Music-${TAG}.apk" "TEWW-Music-${TAG}.aab" > SHA256SUMS.txt)
           else
-            cp app/build/outputs/apk/debug/app-debug.apk "release-dist/TEWW-Music-${TAG}-debug.apk"
-            (cd release-dist && sha256sum "TEWW-Music-${TAG}-debug.apk" > SHA256SUMS.txt)
+            cp app/build/outputs/apk/debug/app-debug.apk "release-dist/TEWW-Music-${TAG}.apk"
+            (cd release-dist && sha256sum "TEWW-Music-${TAG}.apk" > SHA256SUMS.txt)
           fi
 
       - name: Clean up temporary keystore
@@ -110,6 +116,7 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: TEWW Music ${{ steps.version.outputs.tag }}
           generate_release_notes: true
+          make_latest: "true"
           fail_on_unmatched_files: true
           files: |
             release-dist/*
