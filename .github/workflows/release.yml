@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release version tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
 
 permissions:
   contents: write
@@ -39,9 +45,12 @@ jobs:
 
       - name: Derive version name from Git tag
         id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build signed Release APK and AAB
@@ -57,7 +66,7 @@ jobs:
 
       - name: Prepare release assets and SHA-256 checksums
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           mkdir -p release-dist
           cp app/build/outputs/apk/release/app-release.apk "release-dist/Teww-${TAG}.apk"
@@ -71,8 +80,10 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            release-dist/Teww-${{ github.ref_name }}.apk
-            release-dist/Teww-${{ github.ref_name }}.aab
+            release-dist/Teww-${{ steps.version.outputs.tag }}.apk
+            release-dist/Teww-${{ steps.version.outputs.tag }}.aab
             release-dist/SHA256SUMS.txt
