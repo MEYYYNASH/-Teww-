@@ -1,0 +1,82 @@
+<resources>
+    <string name="app_name">Teww</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_lists">Lists</string>
+    <string name="nav_import">Import</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home -->
+    <string name="home_subtitle">Offline Studio</string>
+    <string name="home_search_hint">Search songs or artists…</string>
+    <string name="home_library_title">Your Library</string>
+    <string name="home_import_action">Import Audio</string>
+    <string name="home_empty_title">Silence awaits</string>
+    <string name="home_empty_body">Import MP3 or audio files from your device or fetch a direct audio link to build your offline collection.</string>
+    <string name="home_remove_song">Remove song</string>
+    <string name="home_remove_confirm_title">Remove from library?</string>
+    <string name="home_remove_confirm_body">This deletes the saved audio file from app storage permanently.</string>
+    <string name="home_add_to_list">Add to list</string>
+    <string name="home_play_all">Play all</string>
+    <string name="home_shuffle">Shuffle</string>
+
+    <!-- Lists -->
+    <string name="lists_title">Lists</string>
+    <string name="lists_subtitle">Curated &amp; Saved</string>
+    <string name="lists_liked_title">Liked Songs</string>
+    <string name="lists_new_list">New List</string>
+    <string name="lists_create_title">Create a list</string>
+    <string name="lists_name_hint">Late Night Vinyl, Roadtrip…</string>
+    <string name="lists_create_confirm">Create</string>
+    <string name="lists_cancel">Cancel</string>
+    <string name="lists_delete">Delete</string>
+    <string name="lists_empty_list">No tracks in this list yet.</string>
+    <string name="lists_search_youtube">Search on YouTube</string>
+    <string name="lists_saved_reference">Saved reference</string>
+
+    <!-- Import -->
+    <string name="import_title">Import</string>
+    <string name="import_subtitle">Local &amp; Links</string>
+    <string name="import_local_title">Local Audio Files</string>
+    <string name="import_local_body">Pick one or multiple MP3, M4A, WAV, FLAC, or OGG files. Teww copies them into private offline storage and extracts ID3 tags and cover art.</string>
+    <string name="import_pick_files">Choose Audio Files</string>
+    <string name="import_link_title">Import by Link</string>
+    <string name="import_link_body">Paste a direct audio file URL to download natively without browser CORS limits, or paste a YouTube, Spotify, Apple Music, Deezer, or SoundCloud link to save the song title to your Lists.</string>
+    <string name="import_link_hint">https://example.com/track.mp3</string>
+    <string name="import_save_copy">Save a copy to library</string>
+    <string name="import_fetch_button">Import Link</string>
+    <string name="import_streaming_notice">Streaming links save song metadata to Lists and open YouTube search externally. No streaming audio is extracted.</string>
+
+    <!-- Now Playing -->
+    <string name="player_now_playing">Now Playing</string>
+    <string name="player_close">Close player</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_next">Next track</string>
+    <string name="player_previous">Previous track</string>
+    <string name="player_like">Toggle like</string>
+    <string name="player_shuffle">Toggle shuffle</string>
+    <string name="player_repeat">Toggle repeat</string>
+    <string name="player_screen_awake_badge">Screen awake</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Craft &amp; Updates</string>
+    <string name="settings_theme_section">Appearance</string>
+    <string name="settings_playback_section">Playback</string>
+    <string name="settings_keep_awake">Keep screen awake in Now Playing</string>
+    <string name="settings_keep_awake_sub">Prevents dimming while the full-screen player is open</string>
+    <string name="settings_storage_section">Offline Storage</string>
+    <string name="settings_updates_section">App &amp; Updates</string>
+    <string name="settings_check_updates">Check for updates</string>
+    <string name="settings_open_release">Open Release &amp; APK</string>
+    <string name="settings_version_label">Version</string>
+    <string name="settings_notifications_button">Enable Playback Notifications</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_album_art">Album cover artwork</string>
+    <string name="cd_track_options">Track options</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_clear_search">Clear search</string>
+</resources>

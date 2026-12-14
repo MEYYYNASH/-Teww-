@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist record sleeve silhouette with thumb notch -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,30L60,30C62.2,30 64,31.8 64,34L64,45C59,45.5 55.5,49.3 55.5,54C55.5,58.7 59,62.5 64,63L64,74C64,76.2 62.2,78 60,78L34,78C29.6,78 26,74.4 26,70L26,38C26,33.6 29.6,30 34,30Z" />
+    <!-- Peeking vinyl record arc -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67,36.5A18.5,18.5 0,0 1,67 71.5L67,63.5A10.5,10.5 0,0 0,67 44.5Z" />
+</vector>

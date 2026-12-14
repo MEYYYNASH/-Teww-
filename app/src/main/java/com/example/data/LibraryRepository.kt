@@ -1,0 +1,134 @@
+package com.example.data
+
+import android.net.Uri
+import com.example.data.local.PlaylistEntity
+import com.example.data.local.PlaylistItemEntity
+import com.example.data.local.SongEntity
+import com.example.data.local.TewwDao
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class LibraryRepository(
+    private val dao: TewwDao,
+    val importer: AudioFileImporter
+) {
+    val allSongs: Flow<List<SongEntity>> = dao.observeAllSongs()
+    val likedSongs: Flow<List<SongEntity>> = dao.observeLikedSongs()
+    val playlists: Flow<List<PlaylistEntity>> = dao.observePlaylists()
+    val playlistItems: Flow<List<PlaylistItemEntity>> = dao.observeAllPlaylistItems()
+
+    suspend fun importLocalFiles(uris: List<Uri>): List<SongEntity> {
+        val imported = mutableListOf<SongEntity>()
+        for (uri in uris) {
+            val entity = importer.importFromUri(uri)
+            val id = dao.insertSong(entity)
+            imported.add(entity.copy(id = id))
+        }
+        return imported
+    }
+
+    suspend fun saveDownloadedSong(
+        file: File,
+        fallbackTitle: String,
+        sourceUrl: String
+    ): SongEntity {
+        val meta = importer.extractMetadata(file, fallbackTitle = fallbackTitle, saveArtwork = true)
+        val entity = SongEntity(
+            title = meta.title,
+            artist = meta.artist,
+            album = meta.album,
+            durationMs = meta.durationMs,
+            hue = meta.hue,
+            filePath = file.absolutePath,
+            artworkPath = meta.artworkPath,
+            sourceUrl = sourceUrl
+        )
+        val id = dao.insertSong(entity)
+        return entity.copy(id = id)
+    }
+
+    suspend fun toggleLike(song: SongEntity) {
+        dao.updateSongLiked(song.id, !song.isLiked)
+    }
+
+    suspend fun clearAllLikes() {
+        dao.clearAllLikes()
+    }
+
+    suspend fun removeSong(song: SongEntity) = withContext(Dispatchers.IO) {
+        dao.deleteSongById(song.id)
+        importer.deleteSongFiles(song)
+    }
+
+    suspend fun createPlaylist(name: String): Long {
+        val clean = name.trim()
+        require(clean.isNotEmpty()) { "List name cannot be empty" }
+        return dao.insertPlaylist(PlaylistEntity(name = clean))
+    }
+
+    suspend fun importTracklist(name: String, entries: List<ParsedTrackEntry>): Long {
+        val listName = name.trim().ifBlank { "Spotify list" }
+        val playlistId = dao.insertPlaylist(PlaylistEntity(name = listName))
+        for (entry in entries) {
+            dao.insertPlaylistItem(
+                PlaylistItemEntity(
+                    playlistId = playlistId,
+                    songId = null,
+                    refTitle = entry.title,
+                    refArtist = entry.artist.ifBlank { "Unknown artist" },
+                    refProvider = "Tracklist",
+                    refHue = AudioFileImporter.deterministicHue("${entry.title}::${entry.artist}")
+                )
+            )
+        }
+        return playlistId
+    }
+
+    suspend fun deletePlaylist(playlistId: Long) {
+        dao.deletePlaylistById(playlistId)
+    }
+
+    suspend fun addSongToPlaylist(playlistId: Long, songId: Long): Boolean {
+        if (dao.countSongInPlaylist(playlistId, songId) > 0) return false
+        dao.insertPlaylistItem(
+            PlaylistItemEntity(
+                playlistId = playlistId,
+                songId = songId
+            )
+        )
+        return true
+    }
+
+    suspend fun addStreamingReferenceToList(
+        title: String,
+        artist: String,
+        sourceUrl: String,
+        provider: String,
+        targetPlaylistName: String = "Link imports"
+    ): Long {
+        val existing = dao.findPlaylistByName(targetPlaylistName)
+        val playlistId = existing?.id ?: dao.insertPlaylist(PlaylistEntity(name = targetPlaylistName))
+        val hue = AudioFileImporter.deterministicHue("$title::$artist::$provider")
+        return dao.insertPlaylistItem(
+            PlaylistItemEntity(
+                playlistId = playlistId,
+                songId = null,
+                refTitle = title,
+                refArtist = artist,
+                refSourceUrl = sourceUrl,
+                refProvider = provider,
+                refHue = hue
+            )
+        )
+    }
+
+    suspend fun removePlaylistItem(itemId: Long) {
+        dao.deletePlaylistItemById(itemId)
+    }
+
+    suspend fun getStorageBytes(): Long = withContext(Dispatchers.IO) {
+        importer.computeStorageBytes()
+    }
+}

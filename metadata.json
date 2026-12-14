@@ -1,0 +1,6 @@
+{
+  "name": "Teww",
+  "description": "Offline native music player with Media3 background playback, ID3 metadata, link import, custom playlists, and adaptive themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
