@@ -49,6 +49,7 @@ fun SettingsScreen(
     onToggleDarkMode: (Boolean) -> Unit,
     onToggleSaveCopy: (Boolean) -> Unit,
     onRequestClearLibrary: () -> Unit,
+    onReplaySplash: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
@@ -203,6 +204,14 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    TewwAnimatedLogoTile(
+                        size = 44.dp,
+                        drawProgress = 1f,
+                        dotReveal = 1f,
+                        continuousActive = true,
+                        floatHero = true
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "TEWW Music",
@@ -217,19 +226,37 @@ fun SettingsScreen(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(c.softTint)
-                            .clickable(enabled = !updateState.isChecking, onClick = onCheckForUpdates)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("settings_check_updates_button")
-                    ) {
-                        Text(
-                            text = if (updateState.isChecking) "Checking..." else "Check updates",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = c.accent
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.segmentedBg)
+                                .border(1.dp, c.border, CircleShape)
+                                .clickable(onClick = onReplaySplash)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("settings_replay_splash_button")
+                        ) {
+                            Text(
+                                text = "Splash",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = c.text
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.softTint)
+                                .clickable(enabled = !updateState.isChecking, onClick = onCheckForUpdates)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("settings_check_updates_button")
+                        ) {
+                            Text(
+                                text = if (updateState.isChecking) "Checking..." else "Updates",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.accent
+                            )
+                        }
                     }
                 }
 

@@ -5,7 +5,7 @@ object AppConfig {
      * Single constant controlling the GitHub Releases update check.
      * Change to "your-username/your-repo" to check your own repository releases.
      */
-    const val GITHUB_REPO = "aurix-player/teww"
+    const val GITHUB_REPO = "MEYYYNASH/-Teww-"
 
     const val GITHUB_RELEASES_API_URL =
         "https://api.github.com/repos/$GITHUB_REPO/releases/latest"

@@ -71,6 +71,7 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingSheet
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TewwSplashScreen
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.TewwAppTheme
 import java.net.URLEncoder
@@ -126,6 +127,8 @@ fun TewwApp(
     var songToRemove by remember { mutableStateOf<SongEntity?>(null) }
     var songToAddToList by remember { mutableStateOf<SongEntity?>(null) }
     var showClearLibraryDialog by remember { mutableStateOf(false) }
+    var showLaunchSplash by remember { mutableStateOf(true) }
+    var showReplaySplash by remember { mutableStateOf(false) }
 
     var hasNotificationPermission by remember {
         mutableStateOf(checkNotificationPermission(context))
@@ -179,7 +182,9 @@ fun TewwApp(
         }
     }
 
-    // System bar icons follow Light / Dark theme cleanly
+    val splashVisible = showLaunchSplash || showReplaySplash
+
+    // System bar icons follow Light / Dark theme (light icons over dark #100E18 splash)
     SideEffect {
         val window = (view.context as? Activity)?.window
         if (window != null) {
@@ -187,8 +192,9 @@ fun TewwApp(
                 window.isNavigationBarContrastEnforced = false
             }
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !preferences.darkMode
-            controller.isAppearanceLightNavigationBars = !preferences.darkMode
+            val useLightBars = !splashVisible && !preferences.darkMode
+            controller.isAppearanceLightStatusBars = useLightBars
+            controller.isAppearanceLightNavigationBars = useLightBars
         }
     }
 
@@ -343,6 +349,7 @@ fun TewwApp(
                                 onToggleDarkMode = viewModel::setDarkMode,
                                 onToggleSaveCopy = viewModel::setSaveCopyToLibrary,
                                 onRequestClearLibrary = { showClearLibraryDialog = true },
+                                onReplaySplash = { showReplaySplash = true },
                                 onCheckForUpdates = viewModel::checkForUpdates,
                                 onOpenUrl = { url -> openExternalUrl(context, url) }
                             )
@@ -424,6 +431,23 @@ fun TewwApp(
                         }
                     },
                     onDismiss = { showTracklistSheet = false }
+                )
+            }
+
+            // Animated Splash Screen on cold launch or Settings Replay preview
+            AnimatedVisibility(
+                visible = splashVisible,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(420))
+            ) {
+                TewwSplashScreen(
+                    useCreamTheme = false,
+                    autoFinish = !showReplaySplash,
+                    showReplayButton = showReplaySplash,
+                    onFinished = {
+                        showLaunchSplash = false
+                        showReplaySplash = false
+                    }
                 )
             }
         }
