@@ -22,9 +22,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -39,7 +37,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +47,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -64,10 +60,11 @@ import com.example.ui.LibrarySubTab
 import com.example.ui.TewwTab
 import com.example.ui.TewwViewModel
 import com.example.ui.components.AddToListDialog
-import com.example.ui.components.AmbientOrbsBackground
+import com.example.ui.components.ConfirmClearLibraryDialog
 import com.example.ui.components.ConfirmRemoveSongDialog
-import com.example.ui.components.DraggableGlassNavBar
-import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.EditorialToastHost
+import com.example.ui.components.FloatingMiniPlayer
+import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.components.TracklistImportSheet
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -127,6 +124,7 @@ fun TewwApp(
     var tracklistBodyInput by remember { mutableStateOf("") }
     var songToRemove by remember { mutableStateOf<SongEntity?>(null) }
     var songToAddToList by remember { mutableStateOf<SongEntity?>(null) }
+    var showClearLibraryDialog by remember { mutableStateOf(false) }
 
     var hasNotificationPermission by remember {
         mutableStateOf(checkNotificationPermission(context))
@@ -156,7 +154,7 @@ fun TewwApp(
             if (text != null) {
                 tracklistBodyInput = text
                 if (tracklistNameInput.isBlank()) {
-                    tracklistNameInput = readFileNameWithoutExt(context, uri) ?: "Spotify list"
+                    tracklistNameInput = readFileNameWithoutExt(context, uri) ?: "Imported list"
                 }
             }
         }
@@ -166,6 +164,7 @@ fun TewwApp(
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
+            snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(msg)
             viewModel.consumeSnackbar()
         }
@@ -173,12 +172,13 @@ fun TewwApp(
 
     LaunchedEffect(playbackState.errorMessage) {
         playbackState.errorMessage?.let { err ->
+            snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(err)
             viewModel.clearPlaybackError()
         }
     }
 
-    // Status bar icons follow theme: dark icons on Vinyl (light paper), light icons on dark themes
+    // System bar icons follow Light / Dark theme cleanly
     SideEffect {
         val window = (view.context as? Activity)?.window
         if (window != null) {
@@ -186,12 +186,12 @@ fun TewwApp(
                 window.isNavigationBarContrastEnforced = false
             }
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = preferences.theme.isLightSurface
-            controller.isAppearanceLightNavigationBars = preferences.theme.isLightSurface
+            controller.isAppearanceLightStatusBars = !preferences.darkMode
+            controller.isAppearanceLightNavigationBars = !preferences.darkMode
         }
     }
 
-    // Hardware back: close open sheet/Now Playing -> open list -> go Home tab -> exit
+    // Hardware back: close player/sheet -> close playlist -> Home tab -> exit
     val canHandleTabBack = selectedTab != TewwTab.HOME &&
         !isNowPlayingOpen &&
         !showTracklistSheet &&
@@ -207,38 +207,25 @@ fun TewwApp(
         }
     }
 
-    val dynamicHue = if (preferences.songColorsEnabled) playbackState.currentSong?.hue else null
-
-    TewwAppTheme(
-        selectedTheme = preferences.theme,
-        dynamicSongHue = dynamicHue,
-        animationsEnabled = preferences.animationsEnabled,
-        glassBlurAmount = preferences.glassBlurAmount
-    ) {
+    TewwAppTheme(darkMode = preferences.darkMode) {
         val c = LocalTewwColors.current
         val hasMiniPlayer = playbackState.currentSong != null
-        val bottomContentPadding = if (hasMiniPlayer) 186.dp else 112.dp
+        val bottomContentPadding = if (hasMiniPlayer) 184.dp else 112.dp
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(c.bg)
         ) {
-            // Drifting ambient glow orbs behind all frosted glass surfaces
-            AmbientOrbsBackground(
-                enabled = preferences.ambientGlowEnabled,
-                animationsEnabled = preferences.animationsEnabled
-            )
-
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = {
-                    SnackbarHost(
+                    EditorialToastHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .navigationBarsPadding()
-                            .padding(bottom = if (hasMiniPlayer) 160.dp else 90.dp)
+                            .padding(bottom = if (hasMiniPlayer) 164.dp else 94.dp)
                     )
                 }
             ) { innerPadding ->
@@ -251,14 +238,7 @@ fun TewwApp(
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
-                            if (!preferences.animationsEnabled) {
-                                fadeIn(tween(1)).togetherWith(fadeOut(tween(1)))
-                            } else {
-                                val forward = targetState.index >= initialState.index
-                                val slideIn = slideInHorizontally(tween(240)) { w -> if (forward) w / 4 else -w / 4 }
-                                val slideOut = slideOutHorizontally(tween(200)) { w -> if (forward) -w / 4 else w / 4 }
-                                (slideIn + fadeIn(tween(220))).togetherWith(slideOut + fadeOut(tween(160)))
-                            }
+                            fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
                         },
                         label = "tabTransition"
                     ) { tab ->
@@ -267,26 +247,25 @@ fun TewwApp(
                                 songs = songs,
                                 currentSong = playbackState.currentSong,
                                 isPlaying = playbackState.isPlaying,
-                                animationsEnabled = preferences.animationsEnabled,
-                                showUpdateBanner = preferences.seenBannerVersion != BuildConfig.VERSION_NAME,
                                 isImportingFiles = isImportingFiles,
                                 bottomContentPadding = bottomContentPadding,
                                 onImportAudioClick = {
                                     audioPickerLauncher.launch(arrayOf("audio/*"))
                                 },
-                                onOpenSettings = { viewModel.selectTab(TewwTab.SETTINGS) },
-                                onDismissBanner = viewModel::dismissUpdateBanner,
-                                onHeroClick = { song ->
+                                onPasteLinkClick = viewModel::openSearchLinkTab,
+                                onImportPlaylistClick = { showTracklistSheet = true },
+                                onJumpBackInClick = { song ->
                                     ensureNotificationPermissionIfNeeded()
-                                    if (playbackState.currentSong == null) {
-                                        viewModel.playSongFromList(songs, song, openPlayer = true)
-                                    } else {
+                                    if (playbackState.currentSong?.id == song.id) {
                                         viewModel.openNowPlaying()
+                                    } else {
+                                        viewModel.playSongFromList(songs, song, openPlayer = true)
                                     }
                                 },
+                                onTogglePlayPause = viewModel::togglePlayPause,
                                 onPlaySong = { song ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.playSongFromList(songs, song)
+                                    viewModel.playSongFromList(songs, song, openPlayer = true)
                                 },
                                 onToggleLike = viewModel::toggleLike,
                                 onRequestAddToList = { songToAddToList = it },
@@ -299,13 +278,14 @@ fun TewwApp(
                                 songs = songs,
                                 currentSongId = playbackState.currentSong?.id,
                                 linkState = linkImportState,
+                                saveCopyToLibrary = preferences.saveCopyToLibrary,
                                 bottomContentPadding = bottomContentPadding,
                                 onSelectSubTab = viewModel::selectSearchSubTab,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onSearchYouTube = { query -> openYouTubeSearch(context, query) },
                                 onPlaySong = { song ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.playSongFromList(songs, song)
+                                    viewModel.playSongFromList(songs, song, openPlayer = true)
                                 },
                                 onToggleLike = viewModel::toggleLike,
                                 onRequestAddToList = { songToAddToList = it },
@@ -316,7 +296,8 @@ fun TewwApp(
                                     ensureNotificationPermissionIfNeeded()
                                     viewModel.submitLinkImport()
                                 },
-                                onOpenTracklistSheet = { showTracklistSheet = true }
+                                onOpenTracklistSheet = { showTracklistSheet = true },
+                                onShowToast = viewModel::showToast
                             )
 
                             TewwTab.LIBRARY -> LibraryScreen(
@@ -337,7 +318,7 @@ fun TewwApp(
                                 onDeletePlaylist = viewModel::deletePlaylist,
                                 onPlayFromQueue = { queue, song ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.playSongFromList(queue, song)
+                                    viewModel.playSongFromList(queue, song, openPlayer = true)
                                 },
                                 onToggleLike = viewModel::toggleLike,
                                 onRequestAddToList = { songToAddToList = it },
@@ -347,27 +328,13 @@ fun TewwApp(
 
                             TewwTab.SETTINGS -> SettingsScreen(
                                 preferences = preferences,
-                                isPlaying = playbackState.isPlaying,
-                                hasActiveSong = playbackState.currentSong != null,
-                                shuffleEnabled = playbackState.shuffleEnabled,
-                                repeatMode = playbackState.repeatMode,
                                 trackCount = songs.size,
-                                likedCount = likedSongs.size,
                                 storageBytes = storageBytes,
                                 updateState = updateState,
-                                needsNotificationPermission =
-                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission,
                                 bottomContentPadding = bottomContentPadding,
-                                onSelectTheme = viewModel::selectTheme,
-                                onToggleAnimations = viewModel::setAnimationsEnabled,
-                                onToggleSongColors = viewModel::setSongColorsEnabled,
-                                onToggleAmbientGlow = viewModel::setAmbientGlowEnabled,
-                                onGlassBlurChange = viewModel::setGlassBlurAmount,
-                                onToggleShuffle = viewModel::toggleShuffle,
-                                onCycleRepeat = viewModel::cycleRepeatMode,
-                                onToggleKeepAwake = viewModel::setKeepScreenAwakeInPlayer,
-                                onClearLikes = viewModel::clearAllLikes,
-                                onRequestNotificationPermission = ensureNotificationPermissionIfNeeded,
+                                onToggleDarkMode = viewModel::setDarkMode,
+                                onToggleSaveCopy = viewModel::setSaveCopyToLibrary,
+                                onRequestClearLibrary = { showClearLibraryDialog = true },
                                 onCheckForUpdates = viewModel::checkForUpdates,
                                 onOpenUrl = { url -> openExternalUrl(context, url) }
                             )
@@ -376,38 +343,29 @@ fun TewwApp(
                 }
             }
 
-            // Floating dock (.dock) with bottom gradient fade + Mini Player + Draggable Glass Nav
+            // Floating mini player (64dp pill) + Floating pill bottom nav bar (68dp)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, c.bg.copy(alpha = 0.86f))
-                        )
-                    ),
+                    .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(modifier = Modifier.height(14.dp))
                 AnimatedVisibility(
                     visible = hasMiniPlayer && !isNowPlayingOpen,
-                    enter = slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
-                    exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(150))
+                    enter = slideInVertically(tween(240)) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(140))
                 ) {
                     Column {
-                        MiniPlayerBar(
+                        FloatingMiniPlayer(
                             playbackState = playbackState,
-                            animationsEnabled = preferences.animationsEnabled,
                             onOpenNowPlaying = viewModel::openNowPlaying,
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onPrevious = viewModel::previousTrack,
-                            onNext = viewModel::nextTrack
+                            onTogglePlayPause = viewModel::togglePlayPause
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
                 }
 
-                DraggableGlassNavBar(
+                FloatingPillNavBar(
                     selectedTab = selectedTab,
                     onTabSelected = { tab ->
                         if (tab != TewwTab.LIBRARY) viewModel.openPlaylist(null)
@@ -416,32 +374,29 @@ fun TewwApp(
                 )
             }
 
-            // Full-Screen Turntable Now Playing Sheet (#np)
+            // Slide-up Full Player
             AnimatedVisibility(
                 visible = isNowPlayingOpen && playbackState.currentSong != null,
-                enter = slideInVertically(tween(if (preferences.animationsEnabled) 320 else 1)) { it } + fadeIn(tween(200)),
-                exit = slideOutVertically(tween(if (preferences.animationsEnabled) 260 else 1)) { it } + fadeOut(tween(160))
+                enter = slideInVertically(tween(300)) { it } + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(240)) { it } + fadeOut(tween(150))
             ) {
                 NowPlayingSheet(
                     playbackState = playbackState,
-                    animationsEnabled = preferences.animationsEnabled,
                     keepScreenAwake = preferences.keepScreenAwakeInPlayer,
                     onClose = viewModel::closeNowPlaying,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onNext = viewModel::nextTrack,
                     onPrevious = viewModel::previousTrack,
                     onSeekTo = viewModel::seekTo,
-                    onToggleShuffle = viewModel::toggleShuffle,
-                    onCycleRepeat = viewModel::cycleRepeatMode,
                     onToggleLike = viewModel::toggleLike
                 )
             }
 
-            // Tracklist Import Bottom Sheet (#sheet)
+            // Playlist / Tracklist Import Sheet
             AnimatedVisibility(
                 visible = showTracklistSheet,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(180))
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160))
             ) {
                 TracklistImportSheet(
                     listName = tracklistNameInput,
@@ -490,6 +445,17 @@ fun TewwApp(
                     showTracklistSheet = true
                 },
                 onDismiss = { songToAddToList = null }
+            )
+        }
+
+        if (showClearLibraryDialog) {
+            ConfirmClearLibraryDialog(
+                songCount = songs.size,
+                onConfirm = {
+                    viewModel.clearLibrary()
+                    showClearLibraryDialog = false
+                },
+                onDismiss = { showClearLibraryDialog = false }
             )
         }
     }

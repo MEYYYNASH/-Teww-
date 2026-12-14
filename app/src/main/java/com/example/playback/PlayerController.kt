@@ -227,20 +227,24 @@ class PlayerController(
 
     fun onSongDeleted(songId: Long) {
         if (_state.value.currentSong?.id == songId) {
-            controller?.stop()
-            controller?.clearMediaItems()
-            activeQueue = emptyList()
-            stopProgressLoop()
-            _state.update {
-                it.copy(
-                    currentSong = null,
-                    queue = emptyList(),
-                    currentIndex = -1,
-                    isPlaying = false,
-                    positionMs = 0L,
-                    durationMs = 0L
-                )
-            }
+            stopAndClear()
+        }
+    }
+
+    fun stopAndClear() {
+        controller?.stop()
+        controller?.clearMediaItems()
+        activeQueue = emptyList()
+        stopProgressLoop()
+        _state.update {
+            it.copy(
+                currentSong = null,
+                queue = emptyList(),
+                currentIndex = -1,
+                isPlaying = false,
+                positionMs = 0L,
+                durationMs = 0L
+            )
         }
     }
 

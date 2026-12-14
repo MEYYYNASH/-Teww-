@@ -52,4 +52,10 @@ interface TewwDao {
 
     @Query("SELECT COUNT(*) FROM playlist_items WHERE playlistId = :playlistId AND songId = :songId")
     suspend fun countSongInPlaylist(playlistId: Long, songId: Long): Int
+
+    @Query("DELETE FROM songs")
+    suspend fun deleteAllSongs()
+
+    @Query("DELETE FROM playlists")
+    suspend fun deleteAllPlaylists()
 }

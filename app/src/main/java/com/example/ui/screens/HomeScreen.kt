@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,41 +12,39 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
 import com.example.data.local.SongEntity
-import com.example.ui.components.AurixSongRow
-import com.example.ui.components.RecordSleeveCover
-import com.example.ui.components.VinylDiscCanvas
-import com.example.ui.components.rememberVinylSpinAngle
+import com.example.ui.components.CoverArtThumb
+import com.example.ui.components.EditorialActionRow
+import com.example.ui.components.EditorialPrimaryButton
+import com.example.ui.components.EditorialSongRow
+import com.example.ui.components.LinkIcon
+import com.example.ui.components.ListIcon
+import com.example.ui.components.PauseIcon
+import com.example.ui.components.PlayIcon
+import com.example.ui.components.PlusIcon
+import com.example.ui.components.VinylCroppedIllustration
 import com.example.ui.theme.LocalTewwColors
 import java.util.Calendar
 
@@ -55,377 +53,274 @@ fun HomeScreen(
     songs: List<SongEntity>,
     currentSong: SongEntity?,
     isPlaying: Boolean,
-    animationsEnabled: Boolean,
-    showUpdateBanner: Boolean,
     isImportingFiles: Boolean,
     bottomContentPadding: Dp,
     onImportAudioClick: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onDismissBanner: () -> Unit,
-    onHeroClick: (SongEntity) -> Unit,
+    onPasteLinkClick: () -> Unit,
+    onImportPlaylistClick: () -> Unit,
+    onJumpBackInClick: (SongEntity) -> Unit,
+    onTogglePlayPause: () -> Unit,
     onPlaySong: (SongEntity) -> Unit,
     onToggleLike: (SongEntity) -> Unit,
     onRequestAddToList: (SongEntity) -> Unit,
-    onRequestRemoveSong: (SongEntity) -> Unit,
-    modifier: Modifier = Modifier
+    onRequestRemoveSong: (SongEntity) -> Unit
 ) {
     val c = LocalTewwColors.current
-    val greeting = remember {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        when {
-            hour < 12 -> "Good morning"
-            hour < 18 -> "Good afternoon"
-            else -> "Good evening"
-        }
-    }
-    val spinAngle = rememberVinylSpinAngle(isPlaying && animationsEnabled)
+    val greeting = remember { timeGreeting() }
+    val featuredSong = currentSong ?: songs.firstOrNull()
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("home_screen"),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 20.dp,
+            bottom = bottomContentPadding
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 520.dp),
-            contentPadding = PaddingValues(
-                start = 18.dp,
-                end = 18.dp,
-                top = 14.dp,
-                bottom = bottomContentPadding
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Top bar (.top)
-            item(key = "home_top") {
-                Row(
+        // Editorial header: small greeting above big Fraunces serif title
+        item(key = "home_header") {
+            Column(modifier = Modifier.padding(bottom = 12.dp)) {
+                Text(
+                    text = greeting,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "TEWW Music",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = c.text
+                )
+            }
+        }
+
+        if (songs.isEmpty()) {
+            // Empty-state hero card with cropped vinyl-record illustration on the right
+            item(key = "home_empty_card") {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(c.card)
+                        .border(1.dp, c.border, RoundedCornerShape(28.dp))
+                        .testTag("home_empty_card")
                 ) {
-                    Column {
+                    VinylCroppedIllustration(
+                        modifier = Modifier
+                            .matchParentSize()
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .padding(start = 24.dp, top = 28.dp, bottom = 28.dp, end = 12.dp)
+                    ) {
                         Text(
-                            text = greeting,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.mute
+                            text = "Your crate is empty",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = c.text
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "TEWW",
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontSize = 36.sp,
-                                letterSpacing = 2.2.sp
-                            ),
-                            color = c.ink
+                            text = "Songs you add stay on your device.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = c.muted
+                        )
+                        Spacer(modifier = Modifier.height(22.dp))
+                        EditorialPrimaryButton(
+                            text = if (isImportingFiles) "Importing..." else "Import MP3s",
+                            enabled = !isImportingFiles,
+                            onClick = onImportAudioClick,
+                            leadingIcon = { PlusIcon(tint = c.onAccent, size = 18.dp) },
+                            modifier = Modifier.testTag("home_import_mp3_button")
                         )
                     }
+                }
+            }
 
-                    if (songs.isNotEmpty()) {
-                        Surface(
-                            onClick = onImportAudioClick,
-                            enabled = !isImportingFiles,
-                            shape = RoundedCornerShape(99.dp),
-                            color = c.acc,
-                            modifier = Modifier.testTag("home_import_button")
+            // OTHER WAYS TO ADD section
+            item(key = "home_other_ways_header") {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "OTHER WAYS TO ADD",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+                )
+            }
+
+            item(key = "home_paste_link_row") {
+                EditorialActionRow(
+                    title = "Paste a link",
+                    subtitle = "Direct audio URL or streaming link",
+                    onClick = onPasteLinkClick,
+                    leadingIcon = { LinkIcon(tint = c.accent, size = 20.dp) },
+                    modifier = Modifier.testTag("home_paste_link_row")
+                )
+            }
+
+            item(key = "home_import_playlist_row") {
+                EditorialActionRow(
+                    title = "Import a playlist",
+                    subtitle = "Tracklist text, CSV, or M3U",
+                    onClick = onImportPlaylistClick,
+                    leadingIcon = { ListIcon(tint = c.accent, size = 20.dp) },
+                    modifier = Modifier.testTag("home_import_playlist_row")
+                )
+            }
+        } else {
+            // Jump back in card
+            if (featuredSong != null) {
+                item(key = "home_jump_back_in") {
+                    val isFeaturedActive = currentSong?.id == featuredSong.id
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(c.card)
+                            .border(1.dp, c.border, RoundedCornerShape(28.dp))
+                            .clickable { onJumpBackInClick(featuredSong) }
+                            .padding(20.dp)
+                            .testTag("home_jump_back_in_card")
+                    ) {
+                        Text(
+                            text = "JUMP BACK IN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.muted
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (isImportingFiles) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp,
-                                        color = c.onAcc
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
+                            CoverArtThumb(
+                                artworkPath = featuredSong.artworkPath,
+                                hue = featuredSong.hue,
+                                size = 64.dp,
+                                cornerRadius = 12.dp
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Import",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = c.onAcc
+                                    text = featuredSong.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = c.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = featuredSong.artist,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = c.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(c.accent)
+                                    .clickable {
+                                        if (isFeaturedActive) {
+                                            onTogglePlayPause()
+                                        } else {
+                                            onJumpBackInClick(featuredSong)
+                                        }
+                                    }
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription =
+                                            if (isFeaturedActive && isPlaying) "Pause" else "Play"
+                                    }
+                                    .testTag("home_jump_back_in_play"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isFeaturedActive && isPlaying) {
+                                    PauseIcon(tint = c.onAccent, size = 20.dp)
+                                } else {
+                                    PlayIcon(tint = c.onAccent, size = 20.dp)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            if (songs.isEmpty()) {
-                // Empty crate hero card matching AURIX.html
-                item(key = "empty_hero") {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 212.dp)
-                            .shadow(16.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.25f)),
-                        shape = RoundedCornerShape(26.dp),
-                        color = c.glass,
-                        border = BorderStroke(1.dp, c.glassBorder)
-                    ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            VinylDiscCanvas(
-                                hue = 210f,
-                                rotationDegrees = spinAngle,
-                                modifier = Modifier
-                                    .size(230.dp)
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 84.dp, y = (-26).dp)
-                            )
+            // Recently added list
+            item(key = "home_recently_added_header") {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "RECENTLY ADDED",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
 
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 212.dp)
-                                    .padding(20.dp),
-                                verticalArrangement = Arrangement.Bottom
-                            ) {
-                                Text(
-                                    text = "Your crate is empty",
-                                    style = MaterialTheme.typography.headlineLarge.copy(
-                                        fontSize = 30.sp,
-                                        lineHeight = 34.sp
-                                    ),
-                                    color = c.ink,
-                                    modifier = Modifier.fillMaxWidth(0.64f)
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Import MP3s or add a link in Search. Songs stay on your device.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.mute,
-                                    modifier = Modifier.fillMaxWidth(0.62f)
-                                )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Surface(
-                                    onClick = onImportAudioClick,
-                                    enabled = !isImportingFiles,
-                                    shape = RoundedCornerShape(99.dp),
-                                    color = c.acc,
-                                    modifier = Modifier.testTag("empty_import_button")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (isImportingFiles) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(15.dp),
-                                                strokeWidth = 2.dp,
-                                                color = c.onAcc
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                        }
-                                        Text(
-                                            text = if (isImportingFiles) "Importing…" else "Import MP3s",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = c.onAcc
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Optional dismissible "New in TEWW" card (.gcard.news)
-                if (showUpdateBanner) {
-                    item(key = "news_banner") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            color = c.glass,
-                            border = BorderStroke(1.dp, c.glassBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = listOf(c.acc.copy(alpha = 0.24f), Color.Transparent)
-                                        )
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "New in TEWW ${BuildConfig.VERSION_NAME}",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = c.ink
-                                    )
-                                    Text(
-                                        text = "Add songs from a link, download them, and search your music.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = c.mute
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Surface(
-                                        onClick = onOpenSettings,
-                                        shape = RoundedCornerShape(99.dp),
-                                        color = c.acc
-                                    ) {
-                                        Text(
-                                            text = "See",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = c.onAcc,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .clickable(onClick = onDismissBanner),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("✕", fontSize = 16.sp, color = c.ink)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            items(songs.take(8), key = { it.id }) { song ->
+                EditorialSongRow(
+                    song = song,
+                    isCurrent = currentSong?.id == song.id,
+                    onPlay = { onPlaySong(song) },
+                    onToggleLike = { onToggleLike(song) },
+                    onRequestAddToList = { onRequestAddToList(song) },
+                    onRequestRemove = { onRequestRemoveSong(song) }
+                )
+            }
 
-                // Active Hero Record Card (.hero)
-                val heroSong = currentSong ?: songs.first()
-                item(key = "active_hero") {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 200.dp)
-                            .shadow(16.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.25f))
-                            .clip(RoundedCornerShape(26.dp))
-                            .clickable { onHeroClick(heroSong) }
-                            .testTag("home_hero_card"),
-                        shape = RoundedCornerShape(26.dp),
-                        color = c.glass,
-                        border = BorderStroke(1.dp, c.glassBorder)
-                    ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            VinylDiscCanvas(
-                                hue = heroSong.hue,
-                                rotationDegrees = spinAngle,
-                                modifier = Modifier
-                                    .size(230.dp)
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 84.dp, y = (-26).dp)
-                            )
+            // Quick ways to add more
+            item(key = "home_populated_other_ways") {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "OTHER WAYS TO ADD",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+                )
+            }
 
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 200.dp)
-                                    .padding(20.dp),
-                                verticalArrangement = Arrangement.Bottom
-                            ) {
-                                Text(
-                                    text = if (currentSong == null) "Start with" else "Now spinning",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.mute
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = heroSong.title,
-                                    style = MaterialTheme.typography.headlineLarge.copy(
-                                        fontSize = 30.sp,
-                                        lineHeight = 33.sp
-                                    ),
-                                    color = c.ink,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth(0.62f)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = heroSong.artist,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.mute,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth(0.60f)
-                                )
-                            }
-                        }
-                    }
-                }
+            item(key = "home_populated_import_mp3") {
+                EditorialActionRow(
+                    title = if (isImportingFiles) "Importing..." else "Import MP3s",
+                    subtitle = "Add audio files from this device",
+                    onClick = onImportAudioClick,
+                    leadingIcon = { PlusIcon(tint = c.accent, size = 20.dp) }
+                )
+            }
 
-                // Fresh pressings horizontal sleeve shelf (.shelf)
-                item(key = "fresh_pressings_title") {
-                    Text(
-                        text = "Fresh pressings",
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                        color = c.ink,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)
-                    )
-                }
+            item(key = "home_populated_paste_link") {
+                EditorialActionRow(
+                    title = "Paste a link",
+                    subtitle = "Direct audio URL or streaming link",
+                    onClick = onPasteLinkClick,
+                    leadingIcon = { LinkIcon(tint = c.accent, size = 20.dp) }
+                )
+            }
 
-                item(key = "fresh_pressings_shelf") {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp)
-                    ) {
-                        items(items = songs, key = { "shelf_${it.id}" }) { song ->
-                            Column(
-                                modifier = Modifier
-                                    .width(132.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onPlaySong(song) }
-                            ) {
-                                RecordSleeveCover(
-                                    artworkPath = song.artworkPath,
-                                    hue = song.hue,
-                                    cornerRadius = 14.dp,
-                                    modifier = Modifier.size(132.dp)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = song.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = c.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = song.artist,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.mute,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Your crate list
-                item(key = "your_crate_title") {
-                    Text(
-                        text = "Your crate",
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                        color = c.ink,
-                        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
-                    )
-                }
-
-                items(items = songs, key = { "crate_${it.id}" }) { song ->
-                    AurixSongRow(
-                        song = song,
-                        isCurrent = song.id == currentSong?.id,
-                        onPlay = { onPlaySong(song) },
-                        onToggleLike = { onToggleLike(song) },
-                        onAddToList = { onRequestAddToList(song) },
-                        onRemove = { onRequestRemoveSong(song) }
-                    )
-                }
+            item(key = "home_populated_import_playlist") {
+                EditorialActionRow(
+                    title = "Import a playlist",
+                    subtitle = "Tracklist text, CSV, or M3U",
+                    onClick = onImportPlaylistClick,
+                    leadingIcon = { ListIcon(tint = c.accent, size = 20.dp) }
+                )
             }
         }
+    }
+}
+
+private fun timeGreeting(): String {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..17 -> "Good afternoon"
+        else -> "Good evening"
     }
 }

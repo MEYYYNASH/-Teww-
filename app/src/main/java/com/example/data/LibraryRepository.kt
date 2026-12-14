@@ -62,6 +62,12 @@ class LibraryRepository(
         importer.deleteSongFiles(song)
     }
 
+    suspend fun clearLibrary() = withContext(Dispatchers.IO) {
+        dao.deleteAllSongs()
+        dao.deleteAllPlaylists()
+        importer.deleteAllLocalFiles()
+    }
+
     suspend fun createPlaylist(name: String): Long {
         val clean = name.trim()
         require(clean.isNotEmpty()) { "List name cannot be empty" }

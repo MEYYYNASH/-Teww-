@@ -138,6 +138,12 @@ class AudioFileImporter(private val context: Context) {
         }
     }
 
+    fun deleteAllLocalFiles() {
+        runCatching { audioDir.listFiles()?.forEach { it.delete() } }
+        runCatching { artworkDir.listFiles()?.forEach { it.delete() } }
+        runCatching { tempAudioDir.listFiles()?.forEach { it.delete() } }
+    }
+
     fun computeStorageBytes(): Long {
         val audioBytes = audioDir.listFiles()?.sumOf { it.length() } ?: 0L
         val artBytes = artworkDir.listFiles()?.sumOf { it.length() } ?: 0L

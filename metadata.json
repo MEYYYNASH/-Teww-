@@ -1,6 +1,6 @@
 {
-  "name": "Teww",
-  "description": "Offline native music player with Media3 background playback, ID3 metadata, link import, custom playlists, and adaptive themes.",
+  "name": "TEWW Music",
+  "description": "Clean, calm local-first Android music player with offline audio import, link import, Media3 background playback, and warm editorial light and dark themes.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

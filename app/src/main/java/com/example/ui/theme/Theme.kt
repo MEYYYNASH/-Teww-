@@ -12,145 +12,99 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import com.example.data.TewwTheme
 
 @Immutable
 data class TewwExtendedColors(
-    val theme: TewwTheme,
+    val isDark: Boolean,
     val bg: Color,
-    val paper: Color,
-    val ink: Color,
-    val mute: Color,
-    val line: Color,
-    val acc: Color,
-    val onAcc: Color,
-    val glass: Color,
-    val glassBorder: Color,
-    val orb1: Color,
-    val orb2: Color,
-    val orb3: Color,
-    val blurStrength: Float,
-    val danger: Color
+    val card: Color,
+    val border: Color,
+    val text: Color,
+    val muted: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val softTint: Color,
+    val segmentedBg: Color
 )
 
 val LocalTewwColors = staticCompositionLocalOf {
     TewwExtendedColors(
-        theme = TewwTheme.VINYL,
-        bg = VinylPalette.bg,
-        paper = VinylPalette.paper,
-        ink = VinylPalette.ink,
-        mute = VinylPalette.mute,
-        line = VinylPalette.line,
-        acc = VinylPalette.acc,
-        onAcc = VinylPalette.onAcc,
-        glass = VinylPalette.glass,
-        glassBorder = VinylPalette.glassBorder,
-        orb1 = VinylPalette.orb1,
-        orb2 = VinylPalette.orb2,
-        orb3 = VinylPalette.orb3,
-        blurStrength = 22f / 40f,
-        danger = Color(0xFFD9534F)
+        isDark = false,
+        bg = LightEditorialPalette.bg,
+        card = LightEditorialPalette.card,
+        border = LightEditorialPalette.border,
+        text = LightEditorialPalette.text,
+        muted = LightEditorialPalette.muted,
+        accent = LightEditorialPalette.accent,
+        onAccent = LightEditorialPalette.onAccent,
+        softTint = LightEditorialPalette.softTint,
+        segmentedBg = LightEditorialPalette.segmentedBg
     )
 }
 
 @Composable
 fun TewwAppTheme(
-    selectedTheme: TewwTheme = TewwTheme.VINYL,
-    dynamicSongHue: Float? = null,
-    animationsEnabled: Boolean = true,
-    glassBlurAmount: Int = 22,
+    darkMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val base = paletteForTheme(selectedTheme)
-    val target = if (dynamicSongHue != null) {
-        dynamicPaletteForHue(
-            hue = dynamicSongHue,
-            base = base,
-            isLight = selectedTheme.isLightSurface
-        )
-    } else {
-        base
-    }
-
-    val duration = if (animationsEnabled) 320 else 1
-    val spec = tween<Color>(durationMillis = duration, easing = FastOutSlowInEasing)
+    val target = if (darkMode) DarkEditorialPalette else LightEditorialPalette
+    val spec = tween<Color>(durationMillis = 260, easing = FastOutSlowInEasing)
 
     val bg by animateColorAsState(target.bg, spec, label = "bg")
-    val paper by animateColorAsState(target.paper, spec, label = "paper")
-    val ink by animateColorAsState(target.ink, spec, label = "ink")
-    val mute by animateColorAsState(target.mute, spec, label = "mute")
-    val line by animateColorAsState(target.line, spec, label = "line")
-    val acc by animateColorAsState(target.acc, spec, label = "acc")
-    val onAcc by animateColorAsState(target.onAcc, spec, label = "onAcc")
-    val glassBase by animateColorAsState(target.glass, spec, label = "glass")
-    val glassBorder by animateColorAsState(target.glassBorder, spec, label = "glassBorder")
-    val orb1 by animateColorAsState(target.orb1, spec, label = "orb1")
-    val orb2 by animateColorAsState(target.orb2, spec, label = "orb2")
-    val orb3 by animateColorAsState(target.orb3, spec, label = "orb3")
+    val card by animateColorAsState(target.card, spec, label = "card")
+    val border by animateColorAsState(target.border, spec, label = "border")
+    val text by animateColorAsState(target.text, spec, label = "text")
+    val muted by animateColorAsState(target.muted, spec, label = "muted")
+    val accent by animateColorAsState(target.accent, spec, label = "accent")
+    val onAccent by animateColorAsState(target.onAccent, spec, label = "onAccent")
+    val softTint by animateColorAsState(target.softTint, spec, label = "softTint")
+    val segmentedBg by animateColorAsState(target.segmentedBg, spec, label = "segmentedBg")
 
-    // Scale glass frostiness smoothly while preserving card readability on both light & dark themes
-    val blurFraction = (glassBlurAmount / 40f).coerceIn(0f, 1f)
-    val effectiveGlassAlpha = if (selectedTheme.isLightSurface) {
-        0.64f + (blurFraction * 0.24f)
-    } else {
-        0.54f + (blurFraction * 0.26f)
-    }
-    val glass = glassBase.copy(alpha = effectiveGlassAlpha)
-
-    val colorScheme = if (selectedTheme.isLightSurface) {
-        lightColorScheme(
-            primary = acc,
-            onPrimary = onAcc,
-            primaryContainer = acc.copy(alpha = 0.16f),
-            onPrimaryContainer = ink,
-            secondary = mute,
-            onSecondary = onAcc,
+    val colorScheme = if (darkMode) {
+        darkColorScheme(
+            primary = accent,
+            onPrimary = onAccent,
+            primaryContainer = softTint,
+            onPrimaryContainer = text,
+            secondary = muted,
+            onSecondary = onAccent,
             background = bg,
-            onBackground = ink,
-            surface = paper,
-            onSurface = ink,
-            surfaceVariant = glass,
-            onSurfaceVariant = mute,
-            outline = line,
-            error = Color(0xFFD9534F),
-            onError = Color.White
+            onBackground = text,
+            surface = card,
+            onSurface = text,
+            surfaceVariant = segmentedBg,
+            onSurfaceVariant = muted,
+            outline = border
         )
     } else {
-        darkColorScheme(
-            primary = acc,
-            onPrimary = onAcc,
-            primaryContainer = acc.copy(alpha = 0.22f),
-            onPrimaryContainer = ink,
-            secondary = mute,
-            onSecondary = onAcc,
+        lightColorScheme(
+            primary = accent,
+            onPrimary = onAccent,
+            primaryContainer = softTint,
+            onPrimaryContainer = text,
+            secondary = muted,
+            onSecondary = onAccent,
             background = bg,
-            onBackground = ink,
-            surface = paper,
-            onSurface = ink,
-            surfaceVariant = glass,
-            onSurfaceVariant = mute,
-            outline = line,
-            error = Color(0xFFFF6B6B),
-            onError = Color(0xFF280808)
+            onBackground = text,
+            surface = card,
+            onSurface = text,
+            surfaceVariant = segmentedBg,
+            onSurfaceVariant = muted,
+            outline = border
         )
     }
 
     val extended = TewwExtendedColors(
-        theme = selectedTheme,
+        isDark = darkMode,
         bg = bg,
-        paper = paper,
-        ink = ink,
-        mute = mute,
-        line = line,
-        acc = acc,
-        onAcc = onAcc,
-        glass = glass,
-        glassBorder = glassBorder,
-        orb1 = orb1,
-        orb2 = orb2,
-        orb3 = orb3,
-        blurStrength = blurFraction,
-        danger = Color(0xFFD9534F)
+        card = card,
+        border = border,
+        text = text,
+        muted = muted,
+        accent = accent,
+        onAccent = onAccent,
+        softTint = softTint,
+        segmentedBg = segmentedBg
     )
 
     CompositionLocalProvider(LocalTewwColors provides extended) {

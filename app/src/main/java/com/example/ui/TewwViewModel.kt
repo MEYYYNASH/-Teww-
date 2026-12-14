@@ -8,7 +8,6 @@ import com.example.BuildConfig
 import com.example.data.AudioFileImporter
 import com.example.data.LibraryRepository
 import com.example.data.SettingsDataStore
-import com.example.data.TewwTheme
 import com.example.data.TracklistParser
 import com.example.data.UserPreferences
 import com.example.data.local.PlaylistEntity
@@ -42,7 +41,6 @@ enum class LibrarySubTab { ALL, LIKED, LISTS }
 
 data class LinkImportUiState(
     val urlInput: String = "",
-    val saveCopyToLibrary: Boolean = true,
     val isImporting: Boolean = false,
     val progress: Float = 0f,
     val statusMessage: String? = null,
@@ -92,7 +90,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedTab = MutableStateFlow(TewwTab.HOME)
     val selectedTab: StateFlow<TewwTab> = _selectedTab.asStateFlow()
 
-    private val _searchSubTab = MutableStateFlow(SearchSubTab.YOUTUBE)
+    private val _searchSubTab = MutableStateFlow(SearchSubTab.LINK)
     val searchSubTab: StateFlow<SearchSubTab> = _searchSubTab.asStateFlow()
 
     private val _librarySubTab = MutableStateFlow(LibrarySubTab.ALL)
@@ -143,6 +141,11 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         _searchSubTab.value = subTab
     }
 
+    fun openSearchLinkTab() {
+        _searchSubTab.value = SearchSubTab.LINK
+        _selectedTab.value = TewwTab.SEARCH
+    }
+
     fun selectLibrarySubTab(subTab: LibrarySubTab) {
         _librarySubTab.value = subTab
         if (subTab != LibrarySubTab.LISTS) {
@@ -168,6 +171,10 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = query
     }
 
+    fun showToast(message: String) {
+        _snackbarMessage.value = message
+    }
+
     fun importLocalAudioFiles(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
@@ -177,9 +184,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                     refreshStorageFootprint()
                     val count = imported.size
                     _snackbarMessage.value = if (count == 1) {
-                        "Imported “${imported.first().title}”"
+                        "Added \"${imported.first().title}\" to your library"
                     } else {
-                        "Imported $count songs to your crate"
+                        "Added $count songs to your library"
                     }
                 }
                 .onFailure { err ->
@@ -189,7 +196,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playSongFromList(list: List<SongEntity>, song: SongEntity, openPlayer: Boolean = false) {
+    fun playSongFromList(list: List<SongEntity>, song: SongEntity, openPlayer: Boolean = true) {
         val index = list.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
         playerController.playQueue(list, index)
         if (openPlayer) {
@@ -201,21 +208,18 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     fun nextTrack() = playerController.next()
     fun previousTrack() = playerController.previous()
     fun seekTo(positionMs: Long) = playerController.seekTo(positionMs)
-    fun toggleShuffle() = playerController.toggleShuffle()
-    fun cycleRepeatMode() = playerController.cycleRepeatMode()
     fun clearPlaybackError() = playerController.clearError()
 
     fun toggleLike(song: SongEntity) {
         if (song.id <= 0L) return
+        val willLike = !song.isLiked
         viewModelScope.launch {
             repository.toggleLike(song)
-        }
-    }
-
-    fun clearAllLikes() {
-        viewModelScope.launch {
-            repository.clearAllLikes()
-            _snackbarMessage.value = "Cleared liked songs"
+            _snackbarMessage.value = if (willLike) {
+                "Added \"${song.title}\" to Liked"
+            } else {
+                "Removed \"${song.title}\" from Liked"
+            }
         }
     }
 
@@ -227,14 +231,25 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
             }
             repository.removeSong(song)
             refreshStorageFootprint()
-            _snackbarMessage.value = "Removed “${song.title}” and deleted saved file"
+            _snackbarMessage.value = "Removed \"${song.title}\""
+        }
+    }
+
+    fun clearLibrary() {
+        viewModelScope.launch {
+            playerController.stopAndClear()
+            _isNowPlayingOpen.value = false
+            _openPlaylistId.value = null
+            repository.clearLibrary()
+            refreshStorageFootprint()
+            _snackbarMessage.value = "Library cleared"
         }
     }
 
     fun importTracklistText(name: String, rawText: String): Boolean {
         val entries = TracklistParser.parse(rawText)
         if (entries.isEmpty()) {
-            _snackbarMessage.value = "No songs found in that tracklist."
+            _snackbarMessage.value = "No songs found in that tracklist"
             return false
         }
         viewModelScope.launch {
@@ -242,7 +257,8 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
             _selectedTab.value = TewwTab.LIBRARY
             _librarySubTab.value = LibrarySubTab.LISTS
             _openPlaylistId.value = id
-            _snackbarMessage.value = "Imported ${entries.size} tracks into “${name.ifBlank { "Spotify list" }}”"
+            val label = name.ifBlank { "Imported list" }
+            _snackbarMessage.value = "Imported ${entries.size} tracks into \"$label\""
         }
         return true
     }
@@ -253,7 +269,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
             if (_openPlaylistId.value == playlist.id) {
                 _openPlaylistId.value = null
             }
-            _snackbarMessage.value = "Removed list “${playlist.name}”"
+            _snackbarMessage.value = "Removed list \"${playlist.name}\""
         }
     }
 
@@ -261,9 +277,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val added = repository.addSongToPlaylist(playlist.id, song.id)
             _snackbarMessage.value = if (added) {
-                "Added “${song.title}” to ${playlist.name}"
+                "Added \"${song.title}\" to ${playlist.name}"
             } else {
-                "“${song.title}” is already in ${playlist.name}"
+                "\"${song.title}\" is already in ${playlist.name}"
             }
         }
     }
@@ -274,13 +290,28 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setDarkMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setDarkMode(enabled)
+            _snackbarMessage.value = if (enabled) "Dark mode on" else "Light mode on"
+        }
+    }
+
     fun setSaveCopyToLibrary(enabled: Boolean) {
-        _linkImportState.update { it.copy(saveCopyToLibrary = enabled) }
+        viewModelScope.launch {
+            settingsStore.setSaveCopyToLibrary(enabled)
+            _snackbarMessage.value = if (enabled) {
+                "Downloaded links will save to library"
+            } else {
+                "Downloaded links will play without saving"
+            }
+        }
     }
 
     fun submitLinkImport() {
         val current = _linkImportState.value
         if (current.isImporting) return
+        val saveCopy = preferences.value.saveCopyToLibrary
 
         viewModelScope.launch {
             _linkImportState.update {
@@ -295,7 +326,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
             val result = linkImportService.processLink(
                 rawUrl = current.urlInput,
-                saveCopyToLibrary = current.saveCopyToLibrary,
+                saveCopyToLibrary = saveCopy,
                 onProgress = { progress ->
                     _linkImportState.update { it.copy(progress = progress) }
                 }
@@ -317,9 +348,10 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                                 urlInput = "",
                                 isImporting = false,
                                 progress = 1f,
-                                statusMessage = "Downloaded “${saved.title}” and added it to your library."
+                                statusMessage = "Saved \"${saved.title}\" to your library."
                             )
                         }
+                        _snackbarMessage.value = "Imported \"${saved.title}\""
                     } else {
                         val meta = importer.extractMetadata(
                             file = result.file,
@@ -343,9 +375,10 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                                 urlInput = "",
                                 isImporting = false,
                                 progress = 1f,
-                                statusMessage = "Playing “${tempSong.title}” without saving a copy."
+                                statusMessage = "Playing \"${tempSong.title}\" without saving a copy."
                             )
                         }
+                        _snackbarMessage.value = "Playing \"${tempSong.title}\""
                     }
                 }
 
@@ -361,7 +394,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                             urlInput = "",
                             isImporting = false,
                             progress = 1f,
-                            statusMessage = "Saved “${result.title}” to Lists in Library. Import its MP3 and it matches automatically.",
+                            statusMessage = "Saved \"${result.title}\" to Lists in Library.",
                             lastStreamingReference = StreamingReferenceBanner(
                                 title = result.title,
                                 artist = result.artist,
@@ -370,6 +403,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         )
                     }
+                    _snackbarMessage.value = "Saved \"${result.title}\" to Lists"
                 }
 
                 is LinkImportResult.Failure -> {
@@ -383,40 +417,6 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-    }
-
-    // Visual & playback settings
-    fun selectTheme(theme: TewwTheme) {
-        viewModelScope.launch {
-            settingsStore.setTheme(theme)
-            if (preferences.value.songColorsEnabled && playbackState.value.currentSong != null) {
-                settingsStore.setSongColorsEnabled(false)
-            }
-        }
-    }
-
-    fun setAnimationsEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setAnimationsEnabled(enabled) }
-    }
-
-    fun setSongColorsEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setSongColorsEnabled(enabled) }
-    }
-
-    fun setAmbientGlowEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setAmbientGlowEnabled(enabled) }
-    }
-
-    fun setGlassBlurAmount(amount: Int) {
-        viewModelScope.launch { settingsStore.setGlassBlurAmount(amount) }
-    }
-
-    fun setKeepScreenAwakeInPlayer(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setKeepScreenAwakeInPlayer(enabled) }
-    }
-
-    fun dismissUpdateBanner() {
-        viewModelScope.launch { settingsStore.setSeenBannerVersion(BuildConfig.VERSION_NAME) }
     }
 
     fun checkForUpdates() {

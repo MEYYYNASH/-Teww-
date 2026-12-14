@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,44 +10,51 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.TracklistParser
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistItemEntity
 import com.example.data.local.SongEntity
 import com.example.ui.LibrarySubTab
-import com.example.ui.components.AurixGlassCard
-import com.example.ui.components.AurixSongRow
-import com.example.ui.components.RecordSleeveCover
+import com.example.ui.components.ArrowUpRightIcon
+import com.example.ui.components.ChevronLeftIcon
+import com.example.ui.components.ChevronRightIcon
+import com.example.ui.components.CoverArtThumb
+import com.example.ui.components.EditorialActionRow
+import com.example.ui.components.EditorialPrimaryButton
+import com.example.ui.components.EditorialSegmentedControl
+import com.example.ui.components.EditorialSongRow
+import com.example.ui.components.FolderIcon
+import com.example.ui.components.HeartIcon
+import com.example.ui.components.ListIcon
+import com.example.ui.components.PlusIcon
+import com.example.ui.components.TrashIcon
 import com.example.ui.theme.LocalTewwColors
 
 @Composable
@@ -69,355 +76,381 @@ fun LibraryScreen(
     onToggleLike: (SongEntity) -> Unit,
     onRequestAddToList: (SongEntity) -> Unit,
     onRequestRemoveSong: (SongEntity) -> Unit,
-    onSearchYouTube: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onSearchYouTube: (String) -> Unit
 ) {
     val c = LocalTewwColors.current
-    val songMap = remember(songs) { songs.associateBy { it.id } }
-
-    // Helper matching AURIX.html's automatic fuzzy title match between imported MP3s & tracklist items
-    fun findMatchingLocalSong(item: PlaylistItemEntity): SongEntity? {
-        item.songId?.let { id -> songMap[id]?.let { return it } }
-        val normTitle = TracklistParser.normalizeForMatch(item.refTitle.orEmpty())
-        if (normTitle.length <= 1) return null
-        return songs.firstOrNull { TracklistParser.normalizeForMatch(it.title).contains(normTitle) }
+    val openPlaylist = remember(playlists, openPlaylistId) {
+        playlists.firstOrNull { it.id == openPlaylistId }
     }
 
-    if (subTab == LibrarySubTab.LISTS && openPlaylistId != null) {
+    if (subTab == LibrarySubTab.LISTS && openPlaylist != null) {
         BackHandler { onOpenPlaylist(null) }
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+    val songsById = remember(songs) { songs.associateBy { it.id } }
+    val normalizedSongMap = remember(songs) {
+        songs.associateBy { TracklistParser.normalizeForMatch(it.title) }
+    }
+
+    val songCountText = "${songs.size} ${if (songs.size == 1) "song" else "songs"} \u00B7 ${likedSongs.size} liked"
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("library_screen"),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 20.dp,
+            bottom = bottomContentPadding
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 520.dp),
-            contentPadding = PaddingValues(
-                start = 18.dp,
-                end = 18.dp,
-                top = 14.dp,
-                bottom = bottomContentPadding
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Top bar
-            item(key = "lib_top") {
+        // Header: "0 songs · 0 liked" above big "Library" title, with Import button at the right
+        item(key = "library_header") {
+            Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${songs.size} songs, ${likedSongs.size} liked",
+                            text = songCountText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = c.mute
+                            color = c.muted
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "Library",
-                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp),
-                            color = c.ink
+                            style = MaterialTheme.typography.displaySmall,
+                            color = c.text
                         )
                     }
-                    Surface(
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    EditorialPrimaryButton(
+                        text = "Import",
                         onClick = onImportAudioClick,
-                        shape = RoundedCornerShape(99.dp),
-                        color = c.acc,
+                        leadingIcon = { PlusIcon(tint = c.onAccent, size = 16.dp) },
                         modifier = Modifier.testTag("library_import_button")
-                    ) {
-                        Text(
-                            text = "Import",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = c.onAcc,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                EditorialSegmentedControl(
+                    options = listOf("All songs", "Liked", "Lists"),
+                    selectedIndex = when (subTab) {
+                        LibrarySubTab.ALL -> 0
+                        LibrarySubTab.LIKED -> 1
+                        LibrarySubTab.LISTS -> 2
+                    },
+                    onSelect = { idx ->
+                        onSelectSubTab(
+                            when (idx) {
+                                0 -> LibrarySubTab.ALL
+                                1 -> LibrarySubTab.LIKED
+                                else -> LibrarySubTab.LISTS
+                            }
                         )
-                    }
-                }
-            }
-
-            // Segmented control: All songs | Liked | Lists (.seg)
-            item(key = "lib_seg") {
-                Surface(
-                    shape = RoundedCornerShape(99.dp),
-                    color = c.glass,
-                    border = BorderStroke(1.dp, c.glassBorder)
-                ) {
-                    Row(modifier = Modifier.padding(3.dp)) {
-                        listOf(
-                            LibrarySubTab.ALL to "All songs",
-                            LibrarySubTab.LIKED to "Liked",
-                            LibrarySubTab.LISTS to "Lists"
-                        ).forEach { (tab, label) ->
-                            val active = subTab == tab
-                            Surface(
-                                onClick = { onSelectSubTab(tab) },
-                                shape = RoundedCornerShape(99.dp),
-                                color = if (active) c.acc else c.glass.copy(alpha = 0f),
-                                modifier = Modifier.testTag("lib_tab_${tab.name.lowercase()}")
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    ),
-                                    color = if (active) c.onAcc else c.mute,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            when (subTab) {
-                LibrarySubTab.ALL, LibrarySubTab.LIKED -> {
-                    val displayed = if (subTab == LibrarySubTab.ALL) songs else likedSongs
-                    if (displayed.isEmpty()) {
-                        item(key = "lib_empty") {
-                            Text(
-                                text = if (songs.isNotEmpty()) {
-                                    "Tap ♡ on a song to keep it here."
-                                } else {
-                                    "No songs yet. Tap Import, or add a link in Search."
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = c.mute,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 44.dp)
-                            )
-                        }
-                    } else {
-                        items(items = displayed, key = { "lib_${it.id}" }) { song ->
-                            AurixSongRow(
-                                song = song,
-                                isCurrent = song.id == currentSongId,
-                                onPlay = { onPlayFromQueue(displayed, song) },
-                                onToggleLike = { onToggleLike(song) },
-                                onAddToList = { onRequestAddToList(song) },
-                                onRemove = { onRequestRemoveSong(song) }
-                            )
-                        }
-                    }
-                }
-
-                LibrarySubTab.LISTS -> {
-                    val activePlaylist = openPlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }
-                    if (activePlaylist != null) {
-                        val itemsInList = playlistItems.filter { it.playlistId == activePlaylist.id }
-                        val resolvedPairs = itemsInList.map { it to findMatchingLocalSong(it) }
-                        val matchedCount = resolvedPairs.count { it.second != null }
-                        val matchedQueue = resolvedPairs.mapNotNull { it.second }
-
-                        item(key = "list_detail_actions") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Surface(
-                                    onClick = { onOpenPlaylist(null) },
-                                    shape = RoundedCornerShape(99.dp),
-                                    color = c.line,
-                                    modifier = Modifier.testTag("list_back_button")
-                                ) {
-                                    Text(
-                                        text = "‹ Back",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = c.ink,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                    )
-                                }
-                                Surface(
-                                    onClick = { onDeletePlaylist(activePlaylist) },
-                                    shape = RoundedCornerShape(99.dp),
-                                    color = c.line,
-                                    modifier = Modifier.testTag("list_remove_button")
-                                ) {
-                                    Text(
-                                        text = "Remove list",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = c.ink,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        item(key = "list_detail_header") {
-                            Column {
-                                Text(
-                                    text = activePlaylist.name,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = c.ink
-                                )
-                                Text(
-                                    text = "$matchedCount of ${itemsInList.size} in your library. Import the missing MP3s and they match automatically.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.mute
-                                )
-                            }
-                        }
-
-                        items(items = resolvedPairs, key = { "plitem_${it.first.id}" }) { (item, matchedSong) ->
-                            if (matchedSong != null) {
-                                AurixSongRow(
-                                    song = matchedSong,
-                                    isCurrent = matchedSong.id == currentSongId,
-                                    onPlay = { onPlayFromQueue(matchedQueue, matchedSong) },
-                                    onToggleLike = { onToggleLike(matchedSong) },
-                                    onAddToList = { onRequestAddToList(matchedSong) },
-                                    onRemove = { onRequestRemoveSong(matchedSong) }
-                                )
-                            } else {
-                                // Unmatched reference row (.item.miss) with external YouTube search
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .alpha(0.70f)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable {
-                                            val q = listOfNotNull(item.refTitle, item.refArtist)
-                                                .filter { it.isNotBlank() && it != "Unknown artist" }
-                                                .joinToString(" ")
-                                            onSearchYouTube(q)
-                                        },
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = c.glass,
-                                    border = BorderStroke(1.dp, c.glassBorder)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RecordSleeveCover(
-                                            artworkPath = null,
-                                            hue = 30f,
-                                            cornerRadius = 10.dp,
-                                            grayscale = true,
-                                            modifier = Modifier.size(50.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = item.refTitle ?: "Untitled",
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = c.ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${item.refArtist ?: "Unknown artist"} – not in your library",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = c.mute,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                            contentDescription = "Search on YouTube",
-                                            tint = c.acc,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        item(key = "import_spotify_btn") {
-                            Surface(
-                                onClick = onOpenTracklistSheet,
-                                shape = RoundedCornerShape(99.dp),
-                                color = c.acc,
-                                modifier = Modifier
-                                    .padding(vertical = 4.dp)
-                                    .testTag("import_spotify_list_button")
-                            ) {
-                                Text(
-                                    text = "Import Spotify list",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = c.onAcc,
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                                )
-                            }
-                        }
-
-                        if (playlists.isEmpty()) {
-                            item(key = "lists_empty") {
-                                Text(
-                                    text = "Paste a playlist or choose a CSV exported from Spotify. TEWW matches it to the songs you import.",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = c.mute,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 36.dp)
-                                )
-                            }
-                        } else {
-                            items(items = playlists, key = { "pl_${it.id}" }) { playlist ->
-                                val listItems = playlistItems.filter { it.playlistId == playlist.id }
-                                val matched = listItems.count { findMatchingLocalSong(it) != null }
-                                val ratio = if (listItems.isEmpty()) 0f else matched.toFloat() / listItems.size.toFloat()
-
-                                AurixGlassCard(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(24.dp))
-                                        .clickable { onOpenPlaylist(playlist.id) }
-                                        .testTag("playlist_card_${playlist.id}"),
-                                    contentPadding = 16.dp
-                                ) {
-                                    Text(
-                                        text = playlist.name,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = c.ink
-                                    )
-                                    Text(
-                                        text = "$matched of ${listItems.size} in your library",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = c.mute
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(5.dp)
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(c.line)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxHeight()
-                                                .fillMaxWidth(ratio.coerceIn(0f, 1f))
-                                                .clip(RoundedCornerShape(5.dp))
-                                                .background(c.acc)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item(key = "privacy_footer") {
-                Text(
-                    text = "Imported songs play from this device and are not uploaded anywhere.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.mute,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 18.dp)
+                    },
+                    testTagPrefix = "library_segment"
                 )
             }
+        }
+
+        when (subTab) {
+            LibrarySubTab.ALL -> {
+                if (songs.isEmpty()) {
+                    item(key = "library_empty_all") {
+                        LibraryEmptyStateCard(
+                            icon = { FolderIcon(tint = c.accent, size = 28.dp) },
+                            heading = "No songs yet",
+                            body = "Tap Import, or add a link from the Search tab.",
+                            footnote = "Imported songs play from this device and are never uploaded."
+                        )
+                    }
+                } else {
+                    items(songs, key = { it.id }) { song ->
+                        EditorialSongRow(
+                            song = song,
+                            isCurrent = currentSongId == song.id,
+                            onPlay = { onPlayFromQueue(songs, song) },
+                            onToggleLike = { onToggleLike(song) },
+                            onRequestAddToList = { onRequestAddToList(song) },
+                            onRequestRemove = { onRequestRemoveSong(song) }
+                        )
+                    }
+                }
+            }
+
+            LibrarySubTab.LIKED -> {
+                if (likedSongs.isEmpty()) {
+                    item(key = "library_empty_liked") {
+                        LibraryEmptyStateCard(
+                            icon = { HeartIcon(tint = c.accent, filled = false, size = 26.dp) },
+                            heading = "No liked songs",
+                            body = "Tap the heart on any song to keep it close.",
+                            footnote = "Likes stay private on this device."
+                        )
+                    }
+                } else {
+                    items(likedSongs, key = { it.id }) { song ->
+                        EditorialSongRow(
+                            song = song,
+                            isCurrent = currentSongId == song.id,
+                            onPlay = { onPlayFromQueue(likedSongs, song) },
+                            onToggleLike = { onToggleLike(song) },
+                            onRequestAddToList = { onRequestAddToList(song) },
+                            onRequestRemove = { onRequestRemoveSong(song) }
+                        )
+                    }
+                }
+            }
+
+            LibrarySubTab.LISTS -> {
+                if (openPlaylist != null) {
+                    val itemsInList = playlistItems.filter { it.playlistId == openPlaylist.id }
+                    val matchedSongs = itemsInList.mapNotNull { item ->
+                        item.songId?.let { songsById[it] }
+                            ?: item.refTitle?.let { normalizedSongMap[TracklistParser.normalizeForMatch(it)] }
+                    }
+
+                    item(key = "playlist_detail_bar") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(c.card)
+                                    .border(1.dp, c.border, CircleShape)
+                                    .clickable { onOpenPlaylist(null) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ChevronLeftIcon(tint = c.text, size = 16.dp)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Lists",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.text
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = openPlaylist.name,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = c.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${itemsInList.size} ${if (itemsInList.size == 1) "track" else "tracks"}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.muted
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onDeletePlaylist(openPlaylist) }
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Delete list"
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                TrashIcon(tint = c.muted, size = 20.dp)
+                            }
+                        }
+                    }
+
+                    if (itemsInList.isEmpty()) {
+                        item(key = "playlist_detail_empty") {
+                            LibraryEmptyStateCard(
+                                icon = { ListIcon(tint = c.accent, size = 26.dp) },
+                                heading = "List is empty",
+                                body = "Long-press any song in your library to add it here.",
+                                footnote = "Lists are stored locally on this device."
+                            )
+                        }
+                    } else {
+                        items(itemsInList, key = { it.id }) { item ->
+                            val matchedSong = item.songId?.let { songsById[it] }
+                                ?: item.refTitle?.let { normalizedSongMap[TracklistParser.normalizeForMatch(it)] }
+
+                            if (matchedSong != null) {
+                                EditorialSongRow(
+                                    song = matchedSong,
+                                    isCurrent = currentSongId == matchedSong.id,
+                                    onPlay = {
+                                        val queue = matchedSongs.ifEmpty { listOf(matchedSong) }
+                                        onPlayFromQueue(queue, matchedSong)
+                                    },
+                                    onToggleLike = { onToggleLike(matchedSong) },
+                                    onRequestAddToList = { onRequestAddToList(matchedSong) },
+                                    onRequestRemove = { onRequestRemoveSong(matchedSong) }
+                                )
+                            } else {
+                                SavedReferenceRow(
+                                    item = item,
+                                    onSearchYouTube = {
+                                        val q = "${item.refTitle.orEmpty()} ${item.refArtist.orEmpty()}".trim()
+                                        onSearchYouTube(q)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    item(key = "lists_import_action") {
+                        EditorialActionRow(
+                            title = "Import a playlist",
+                            subtitle = "Tracklist text, CSV, or M3U",
+                            onClick = onOpenTracklistSheet,
+                            leadingIcon = { ListIcon(tint = c.accent, size = 20.dp) }
+                        )
+                    }
+
+                    if (playlists.isEmpty()) {
+                        item(key = "library_empty_lists") {
+                            LibraryEmptyStateCard(
+                                icon = { ListIcon(tint = c.accent, size = 26.dp) },
+                                heading = "No lists yet",
+                                body = "Import a tracklist or paste a streaming link in Search.",
+                                footnote = "Lists stay on your device and match local MP3s automatically."
+                            )
+                        }
+                    } else {
+                        items(playlists, key = { it.id }) { list ->
+                            val count = playlistItems.count { it.playlistId == list.id }
+                            EditorialActionRow(
+                                title = list.name,
+                                subtitle = "$count ${if (count == 1) "track" else "tracks"}",
+                                onClick = { onOpenPlaylist(list.id) },
+                                leadingIcon = { ListIcon(tint = c.accent, size = 20.dp) },
+                                trailing = { ChevronRightIcon(tint = c.muted, size = 18.dp) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryEmptyStateCard(
+    icon: @Composable () -> Unit,
+    heading: String,
+    body: String,
+    footnote: String
+) {
+    val c = LocalTewwColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(c.card)
+            .border(1.dp, c.border, RoundedCornerShape(28.dp))
+            .padding(horizontal = 24.dp, vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(c.softTint),
+            contentAlignment = Alignment.Center
+        ) {
+            icon()
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+        Text(
+            text = heading,
+            style = MaterialTheme.typography.headlineMedium,
+            color = c.text,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyLarge,
+            color = c.muted,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = footnote,
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.muted,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun SavedReferenceRow(
+    item: PlaylistItemEntity,
+    onSearchYouTube: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(c.card)
+            .border(1.dp, c.border, RoundedCornerShape(20.dp))
+            .clickable(onClick = onSearchYouTube)
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverArtThumb(
+            artworkPath = null,
+            hue = item.refHue,
+            size = 48.dp,
+            cornerRadius = 12.dp
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.refTitle?.takeIf { it.isNotBlank() } ?: "Saved track",
+                style = MaterialTheme.typography.titleMedium,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            val artistLabel = item.refArtist?.takeIf { it.isNotBlank() } ?: "Unknown artist"
+            val providerLabel = item.refProvider?.takeIf { it.isNotBlank() } ?: "Reference"
+            Text(
+                text = "$artistLabel \u00B7 $providerLabel",
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(c.softTint),
+            contentAlignment = Alignment.Center
+        ) {
+            ArrowUpRightIcon(tint = c.accent, size = 18.dp, contentDescription = "Search on YouTube")
         }
     }
 }

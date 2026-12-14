@@ -1,10 +1,10 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,32 +15,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,181 +37,194 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.data.local.PlaylistEntity
 import com.example.data.local.SongEntity
 import com.example.ui.theme.LocalTewwColors
 
 /**
- * AURIX song row (.item) with frosted glass pill, left accent indicator bar when playing,
- * RecordSleeveCover thumbnail, Artist – duration, animated heart button, and swipe/long-press removal.
+ * Calm editorial song row (20dp radius white/card row, 12dp gradient/embedded cover,
+ * title, artist, and 48dp heart toggle button). Long-press opens row actions.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AurixSongRow(
+fun EditorialSongRow(
     song: SongEntity,
     isCurrent: Boolean,
     onPlay: () -> Unit,
     onToggleLike: () -> Unit,
-    onAddToList: () -> Unit,
-    onRemove: () -> Unit,
+    onRequestAddToList: () -> Unit,
+    onRequestRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = LocalTewwColors.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                onRemove()
-            }
-            false
-        }
-    )
-    LaunchedEffect(dismissState.currentValue) {
-        if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
-            dismissState.reset()
-        }
-    }
-
-    SwipeToDismissBox(
-        state = dismissState,
-        modifier = modifier,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true,
-        backgroundContent = {
-            val bg by animateColorAsState(
-                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
-                    c.danger.copy(alpha = 0.22f)
-                } else Color.Transparent,
-                label = "swipeDel"
+    Box(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(if (isCurrent) c.softTint else c.card)
+                .border(
+                    width = 1.dp,
+                    color = if (isCurrent) c.accent.copy(alpha = 0.25f) else c.border,
+                    shape = RoundedCornerShape(20.dp)
+                )
+                .combinedClickable(
+                    onClick = onPlay,
+                    onLongClick = { menuExpanded = true }
+                )
+                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+                .testTag("song_row_${song.id}"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CoverArtThumb(
+                artworkPath = song.artworkPath,
+                hue = song.hue,
+                size = 48.dp,
+                cornerRadius = 12.dp
             )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isCurrent) c.accent else c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = song.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(bg)
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.CenterEnd
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleLike)
+                    .testTag("like_song_${song.id}")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = if (song.isLiked) "Unlike ${song.title}" else "Like ${song.title}"
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Filled.DeleteOutline,
-                    contentDescription = "Remove song",
-                    tint = c.danger
+                HeartIcon(
+                    tint = if (song.isLiked) c.accent else c.muted,
+                    filled = song.isLiked,
+                    size = 20.dp
                 )
             }
         }
-    ) {
-        Box {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .combinedClickable(
-                        onClick = onPlay,
-                        onLongClick = { menuExpanded = true }
-                    )
-                    .testTag("song_row_${song.id}"),
-                shape = RoundedCornerShape(18.dp),
-                color = c.glass,
-                border = BorderStroke(1.dp, c.glassBorder)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .drawBehind {
-                            if (isCurrent) {
-                                drawRect(
-                                    color = c.acc,
-                                    topLeft = Offset.Zero,
-                                    size = Size(3.5.dp.toPx(), size.height)
-                                )
-                            }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RecordSleeveCover(
-                        artworkPath = song.artworkPath,
-                        hue = song.hue,
-                        cornerRadius = 10.dp,
-                        modifier = Modifier.size(50.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = song.title,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            ),
-                            color = if (isCurrent) c.acc else c.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${song.artist} – ${formatDurationMs(song.durationMs)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.mute,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
 
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onToggleLike)
-                            .testTag("like_button_${song.id}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (song.isLiked) "♥" else "♡",
-                            fontSize = 22.sp,
-                            color = if (song.isLiked) c.acc else c.ink
-                        )
-                    }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            containerColor = c.card
+        ) {
+            DropdownMenuItem(
+                text = { Text("Add to list", color = c.text) },
+                onClick = {
+                    menuExpanded = false
+                    onRequestAddToList()
                 }
-            }
-
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                containerColor = c.paper
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Add to list", color = c.ink) },
-                    leadingIcon = { Icon(Icons.Filled.PlaylistAdd, contentDescription = null, tint = c.acc) },
-                    onClick = {
-                        menuExpanded = false
-                        onAddToList()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Remove song", color = c.danger) },
-                    leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = c.danger) },
-                    onClick = {
-                        menuExpanded = false
-                        onRemove()
-                    }
-                )
-            }
+            )
+            DropdownMenuItem(
+                text = { Text("Remove song", color = c.text) },
+                onClick = {
+                    menuExpanded = false
+                    onRequestRemove()
+                }
+            )
         }
     }
 }
 
 /**
- * Exact AURIX.html bottom sheet (#sheet) for importing tracklists ("Title - Artist"),
- * Spotify CSV exports, or .m3u/.m3u8 playlist files.
+ * Clean 20dp radius action row used for "Paste a link", "Import a playlist",
+ * "Import tracklist or CSV", etc.
+ */
+@Composable
+fun EditorialActionRow(
+    title: String,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+    leadingIcon: @Composable () -> Unit,
+    trailing: @Composable () -> Unit = {
+        ChevronRightIcon(tint = LocalTewwColors.current.muted, size = 18.dp)
+    },
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTewwColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(c.card)
+            .border(1.dp, c.border, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(c.softTint),
+            contentAlignment = Alignment.Center
+        ) {
+            leadingIcon()
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+        trailing()
+    }
+}
+
+/**
+ * Clean editorial bottom sheet for importing a playlist (text, CSV, or M3U).
  */
 @Composable
 fun TracklistImportSheet(
@@ -240,117 +242,271 @@ fun TracklistImportSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x730A0C18))
-            .clickable(onClick = onDismiss)
-            .testTag("tracklist_import_sheet"),
+            .background(Color.Black.copy(alpha = 0.42f))
+            .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .imePadding()
                 .clickable(enabled = false, onClick = {}),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = c.paper.copy(alpha = 0.97f),
-            border = BorderStroke(1.dp, c.glassBorder)
+            color = c.card,
+            border = BorderStroke(1.dp, c.border)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 20.dp)
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(c.border)
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
                 Text(
-                    text = "Import tracklist",
+                    text = "Import a playlist",
                     style = MaterialTheme.typography.titleLarge,
-                    color = c.ink
+                    color = c.text
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Paste songs one per line as Title - Artist, or choose a CSV exported from Spotify or an .m3u playlist file.",
+                    text = "Paste one song per line (Title - Artist) or pick a CSV or M3U file. Nothing leaves your device.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = c.mute
+                    color = c.muted
                 )
-                Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
+                Spacer(modifier = Modifier.height(16.dp))
+
+                EditorialPillInput(
                     value = listName,
                     onValueChange = onListNameChange,
-                    singleLine = true,
-                    placeholder = { Text("List name", color = c.mute) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = c.bg.copy(alpha = 0.65f),
-                        unfocusedContainerColor = c.bg.copy(alpha = 0.65f),
-                        focusedBorderColor = c.acc,
-                        unfocusedBorderColor = c.line,
-                        focusedTextColor = c.ink,
-                        unfocusedTextColor = c.ink
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tracklist_name_input")
+                    placeholder = "Playlist name",
+                    modifier = Modifier.testTag("tracklist_name_input")
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
-                    value = tracklistText,
-                    onValueChange = onTracklistTextChange,
-                    minLines = 5,
-                    maxLines = 7,
-                    placeholder = { Text("Song title - Artist", color = c.mute) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = c.bg.copy(alpha = 0.65f),
-                        unfocusedContainerColor = c.bg.copy(alpha = 0.65f),
-                        focusedBorderColor = c.acc,
-                        unfocusedBorderColor = c.line,
-                        focusedTextColor = c.ink,
-                        unfocusedTextColor = c.ink
-                    ),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("tracklist_body_input")
-                )
+                        .height(128.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(c.bg)
+                        .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                        .padding(14.dp)
+                ) {
+                    if (tracklistText.isEmpty()) {
+                        Text(
+                            text = "Midnight Drive - Suly Pheng\nTime to Rise - VannDa",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    BasicTextField(
+                        value = tracklistText,
+                        onValueChange = onTracklistTextChange,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.text),
+                        cursorBrush = SolidColor(c.accent),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("tracklist_body_input")
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
+                    EditorialSecondaryButton(
+                        text = "Choose file",
                         onClick = onChooseCsvClick,
-                        shape = RoundedCornerShape(99.dp),
-                        color = c.line,
-                        modifier = Modifier.testTag("tracklist_choose_csv_button")
-                    ) {
-                        Text(
-                            text = "Choose CSV",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = c.ink,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tracklist_pick_file_button")
+                    )
+                    EditorialPrimaryButton(
+                        text = "Import",
                         onClick = onAddListClick,
-                        shape = RoundedCornerShape(99.dp),
-                        color = c.acc,
-                        modifier = Modifier.testTag("tracklist_add_button")
-                    ) {
-                        Text(
-                            text = "Add list",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = c.onAcc,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                        )
-                    }
+                        enabled = tracklistText.isNotBlank(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tracklist_add_button")
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+fun ConfirmRemoveSongDialog(
+    song: SongEntity,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Remove song?",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.text
+            )
+        },
+        text = {
+            Text(
+                text = "Remove \"${song.title}\" from your library and delete its saved audio file on this device.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = c.muted
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = "Remove",
+                    color = c.accent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = c.muted)
+            }
+        }
+    )
+}
+
+@Composable
+fun ConfirmClearLibraryDialog(
+    songCount: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Clear library?",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.text
+            )
+        },
+        text = {
+            Text(
+                text = if (songCount == 0) {
+                    "This removes any saved playlists and cached files from this device."
+                } else {
+                    "This permanently deletes $songCount saved ${if (songCount == 1) "song" else "songs"} and your local playlists from this device."
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = c.muted
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("confirm_clear_library_button")
+            ) {
+                Text(
+                    text = "Clear library",
+                    color = c.accent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = c.muted)
+            }
+        }
+    )
+}
+
+@Composable
+fun AddToListDialog(
+    song: SongEntity,
+    playlists: List<PlaylistEntity>,
+    onSelectPlaylist: (PlaylistEntity) -> Unit,
+    onOpenImportTracklist: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Add to list",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.text
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (playlists.isEmpty()) {
+                    Text(
+                        text = "No lists yet. Create one by importing a playlist.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = c.muted
+                    )
+                } else {
+                    playlists.forEach { list ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(c.bg)
+                                .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                                .clickable { onSelectPlaylist(list) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = list.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = c.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ChevronRightIcon(tint = c.muted, size = 16.dp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onOpenImportTracklist) {
+                Text("New list", color = c.accent, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = c.muted)
+            }
+        }
+    )
 }
