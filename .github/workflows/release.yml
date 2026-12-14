@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release version tag (e.g. v1.0.0)"
+        description: "Release version tag (e.g. v1.1.0)"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
@@ -33,16 +33,6 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
-      - name: Decode release keystore from secrets
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Missing KEYSTORE_BASE64 repository secret." >&2
-            exit 1
-          fi
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/release.jks"
-
       - name: Derive version name from Git tag
         id: version
         env:
@@ -53,7 +43,30 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSION}" >> "$GITHUB_OUTPUT"
 
+      - name: Detect signing mode
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "signed_release=true" >> "$GITHUB_OUTPUT"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/release.jks"
+          else
+            echo "signed_release=false" >> "$GITHUB_OUTPUT"
+            if [ ! -f debug.keystore ]; then
+              if [ -f debug.keystore.base64 ]; then
+                tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+              else
+                keytool -genkeypair -v -keystore debug.keystore \
+                  -storepass android -alias androiddebugkey -keypass android \
+                  -keyalg RSA -keysize 2048 -validity 10000 \
+                  -dname "CN=Android Debug,O=Android,C=US"
+              fi
+            fi
+          fi
+
       - name: Build signed Release APK and AAB
+        if: steps.signing.outputs.signed_release == 'true'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -64,14 +77,28 @@ jobs:
         run: |
           ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
+      - name: Build installable Debug APK (fallback when release secrets are not configured)
+        if: steps.signing.outputs.signed_release != 'true'
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          ./gradlew :app:assembleDebug --stacktrace
+
       - name: Prepare release assets and SHA-256 checksums
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          SIGNED: ${{ steps.signing.outputs.signed_release }}
         run: |
           mkdir -p release-dist
-          cp app/build/outputs/apk/release/app-release.apk "release-dist/Teww-${TAG}.apk"
-          cp app/build/outputs/bundle/release/app-release.aab "release-dist/Teww-${TAG}.aab"
-          (cd release-dist && sha256sum "Teww-${TAG}.apk" "Teww-${TAG}.aab" > SHA256SUMS.txt)
+          if [ "$SIGNED" = "true" ]; then
+            cp app/build/outputs/apk/release/app-release.apk "release-dist/TEWW-Music-${TAG}.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "release-dist/TEWW-Music-${TAG}.aab"
+            (cd release-dist && sha256sum "TEWW-Music-${TAG}.apk" "TEWW-Music-${TAG}.aab" > SHA256SUMS.txt)
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk "release-dist/TEWW-Music-${TAG}-debug.apk"
+            (cd release-dist && sha256sum "TEWW-Music-${TAG}-debug.apk" > SHA256SUMS.txt)
+          fi
 
       - name: Clean up temporary keystore
         if: always()
@@ -81,9 +108,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          name: TEWW Music ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            release-dist/Teww-${{ steps.version.outputs.tag }}.apk
-            release-dist/Teww-${{ steps.version.outputs.tag }}.aab
-            release-dist/SHA256SUMS.txt
+            release-dist/*

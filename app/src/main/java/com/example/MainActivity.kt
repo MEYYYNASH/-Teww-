@@ -113,6 +113,7 @@ fun TewwApp(
     val openPlaylistId by viewModel.openPlaylistId.collectAsStateWithLifecycle()
     val isNowPlayingOpen by viewModel.isNowPlayingOpen.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val isImportingFiles by viewModel.isImportingFiles.collectAsStateWithLifecycle()
     val linkImportState by viewModel.linkImportState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
@@ -275,6 +276,7 @@ fun TewwApp(
                             TewwTab.SEARCH -> SearchScreen(
                                 subTab = searchSubTab,
                                 searchQuery = searchQuery,
+                                discoverState = discoverState,
                                 songs = songs,
                                 currentSongId = playbackState.currentSong?.id,
                                 linkState = linkImportState,
@@ -282,6 +284,12 @@ fun TewwApp(
                                 bottomContentPadding = bottomContentPadding,
                                 onSelectSubTab = viewModel::selectSearchSubTab,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
+                                onDiscoverQueryChange = viewModel::updateDiscoverQuery,
+                                onSubmitDiscoverSearch = viewModel::searchOpenMusic,
+                                onDownloadAndPlayOpenTrack = { track ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.downloadAndPlayOpenTrack(track, openPlayer = true)
+                                },
                                 onSearchYouTube = { query -> openYouTubeSearch(context, query) },
                                 onPlaySong = { song ->
                                     ensureNotificationPermissionIfNeeded()

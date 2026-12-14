@@ -513,3 +513,33 @@ fun MusicNoteSmallIcon(
         drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.64f, h * 0.64f), style = stroke)
     }
 }
+
+@Composable
+fun DownloadIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
+    contentDescription: String? = null
+) {
+    Canvas(modifier = modifier.size(size).iconSemantics(contentDescription)) {
+        val sw = 1.8.dp.toPx()
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = this.size.width
+        val h = this.size.height
+
+        drawLine(tint, Offset(w * 0.50f, h * 0.18f), Offset(w * 0.50f, h * 0.66f), sw, StrokeCap.Round)
+        val arrow = Path().apply {
+            moveTo(w * 0.30f, h * 0.48f)
+            lineTo(w * 0.50f, h * 0.68f)
+            lineTo(w * 0.70f, h * 0.48f)
+        }
+        drawPath(arrow, color = tint, style = stroke)
+        val tray = Path().apply {
+            moveTo(w * 0.20f, h * 0.74f)
+            lineTo(w * 0.20f, h * 0.84f)
+            lineTo(w * 0.80f, h * 0.84f)
+            lineTo(w * 0.80f, h * 0.74f)
+        }
+        drawPath(tray, color = tint, style = stroke)
+    }
+}

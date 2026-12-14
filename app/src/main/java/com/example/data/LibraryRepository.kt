@@ -32,9 +32,17 @@ class LibraryRepository(
     suspend fun saveDownloadedSong(
         file: File,
         fallbackTitle: String,
-        sourceUrl: String
+        sourceUrl: String,
+        fallbackArtist: String = "Imported",
+        fallbackArtworkPath: String? = null
     ): SongEntity {
-        val meta = importer.extractMetadata(file, fallbackTitle = fallbackTitle, saveArtwork = true)
+        val meta = importer.extractMetadata(
+            file = file,
+            fallbackTitle = fallbackTitle,
+            fallbackArtist = fallbackArtist,
+            saveArtwork = true
+        )
+        val resolvedArt = meta.artworkPath ?: fallbackArtworkPath
         val entity = SongEntity(
             title = meta.title,
             artist = meta.artist,
@@ -42,7 +50,7 @@ class LibraryRepository(
             durationMs = meta.durationMs,
             hue = meta.hue,
             filePath = file.absolutePath,
-            artworkPath = meta.artworkPath,
+            artworkPath = resolvedArt,
             sourceUrl = sourceUrl
         )
         val id = dao.insertSong(entity)

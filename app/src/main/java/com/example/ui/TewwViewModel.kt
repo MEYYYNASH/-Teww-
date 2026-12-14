@@ -17,7 +17,11 @@ import com.example.data.local.TewwDatabase
 import com.example.network.GitHubUpdateChecker
 import com.example.network.LinkImportResult
 import com.example.network.LinkImportService
+import com.example.network.MusicSearchResult
+import com.example.network.OpenMusicSearchService
+import com.example.network.OpenMusicTrack
 import com.example.network.StreamingProvider
+import com.example.network.TrackDownloadResult
 import com.example.network.UpdateCheckResult
 import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
@@ -36,8 +40,18 @@ enum class TewwTab(val index: Int) {
     SETTINGS(3)
 }
 
-enum class SearchSubTab { YOUTUBE, LINK }
+enum class SearchSubTab { DISCOVER, LINK, YOUTUBE }
 enum class LibrarySubTab { ALL, LIKED, LISTS }
+
+data class DiscoverSearchUiState(
+    val query: String = "",
+    val isSearching: Boolean = false,
+    val hasSearched: Boolean = false,
+    val results: List<OpenMusicTrack> = emptyList(),
+    val errorMessage: String? = null,
+    val downloadingId: String? = null,
+    val downloadProgress: Float = 0f
+)
 
 data class LinkImportUiState(
     val urlInput: String = "",
@@ -67,6 +81,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = LibraryRepository(database.tewwDao(), importer)
     private val settingsStore = SettingsDataStore(application)
     private val linkImportService = LinkImportService(importer)
+    private val openMusicSearchService = OpenMusicSearchService(importer)
     private val updateChecker = GitHubUpdateChecker()
     private val playerController = PlayerController(application, viewModelScope)
 
@@ -90,7 +105,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedTab = MutableStateFlow(TewwTab.HOME)
     val selectedTab: StateFlow<TewwTab> = _selectedTab.asStateFlow()
 
-    private val _searchSubTab = MutableStateFlow(SearchSubTab.LINK)
+    private val _searchSubTab = MutableStateFlow(SearchSubTab.DISCOVER)
     val searchSubTab: StateFlow<SearchSubTab> = _searchSubTab.asStateFlow()
 
     private val _librarySubTab = MutableStateFlow(LibrarySubTab.ALL)
@@ -104,6 +119,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _discoverState = MutableStateFlow(DiscoverSearchUiState())
+    val discoverState: StateFlow<DiscoverSearchUiState> = _discoverState.asStateFlow()
 
     private val _isImportingFiles = MutableStateFlow(false)
     val isImportingFiles: StateFlow<Boolean> = _isImportingFiles.asStateFlow()
@@ -169,6 +187,123 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun updateDiscoverQuery(query: String) {
+        _discoverState.update { it.copy(query = query, errorMessage = null) }
+    }
+
+    fun searchOpenMusic(queryOverride: String? = null) {
+        val q = (queryOverride ?: _discoverState.value.query).trim()
+        if (q.isEmpty()) {
+            _discoverState.update {
+                it.copy(query = "", results = emptyList(), hasSearched = false, errorMessage = null)
+            }
+            return
+        }
+        viewModelScope.launch {
+            _discoverState.update {
+                it.copy(query = q, isSearching = true, errorMessage = null)
+            }
+            when (val res = openMusicSearchService.searchTracks(q)) {
+                is MusicSearchResult.Success -> {
+                    _discoverState.update {
+                        it.copy(
+                            isSearching = false,
+                            hasSearched = true,
+                            results = res.tracks,
+                            errorMessage = null
+                        )
+                    }
+                }
+                is MusicSearchResult.Error -> {
+                    _discoverState.update {
+                        it.copy(
+                            isSearching = false,
+                            hasSearched = true,
+                            errorMessage = res.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndPlayOpenTrack(track: OpenMusicTrack, openPlayer: Boolean = true) {
+        if (_discoverState.value.downloadingId != null) return
+        val saveCopy = preferences.value.saveCopyToLibrary
+
+        viewModelScope.launch {
+            _discoverState.update {
+                it.copy(
+                    downloadingId = track.identifier,
+                    downloadProgress = 0.05f,
+                    errorMessage = null
+                )
+            }
+
+            val result = openMusicSearchService.downloadTrack(
+                track = track,
+                saveCopyToLibrary = saveCopy,
+                onProgress = { progress ->
+                    _discoverState.update { it.copy(downloadProgress = progress) }
+                }
+            )
+
+            when (result) {
+                is TrackDownloadResult.Success -> {
+                    if (saveCopy) {
+                        val saved = repository.saveDownloadedSong(
+                            file = result.audioFile,
+                            fallbackTitle = result.title,
+                            sourceUrl = result.sourceUrl,
+                            fallbackArtist = result.artist,
+                            fallbackArtworkPath = result.artworkPath
+                        )
+                        refreshStorageFootprint()
+                        val updatedQueue = listOf(saved) + songs.value.filter { it.id != saved.id }
+                        playerController.playQueue(updatedQueue, 0)
+                        if (openPlayer) _isNowPlayingOpen.value = true
+                        _snackbarMessage.value = "Downloaded \"${saved.title}\" to your library"
+                    } else {
+                        val meta = importer.extractMetadata(
+                            file = result.audioFile,
+                            fallbackTitle = result.title,
+                            fallbackArtist = result.artist,
+                            saveArtwork = false
+                        )
+                        val tempSong = SongEntity(
+                            id = -1L,
+                            title = meta.title,
+                            artist = meta.artist,
+                            album = meta.album,
+                            durationMs = meta.durationMs,
+                            hue = meta.hue,
+                            filePath = result.audioFile.absolutePath,
+                            artworkPath = null,
+                            sourceUrl = result.sourceUrl
+                        )
+                        playerController.playQueue(listOf(tempSong), 0)
+                        if (openPlayer) _isNowPlayingOpen.value = true
+                        _snackbarMessage.value = "Playing \"${tempSong.title}\""
+                    }
+                    _discoverState.update {
+                        it.copy(downloadingId = null, downloadProgress = 0f)
+                    }
+                }
+
+                is TrackDownloadResult.Failure -> {
+                    _discoverState.update {
+                        it.copy(
+                            downloadingId = null,
+                            downloadProgress = 0f,
+                            errorMessage = result.message
+                        )
+                    }
+                    _snackbarMessage.value = result.message
+                }
+            }
+        }
     }
 
     fun showToast(message: String) {
@@ -301,9 +436,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             settingsStore.setSaveCopyToLibrary(enabled)
             _snackbarMessage.value = if (enabled) {
-                "Downloaded links will save to library"
+                "Downloaded tracks will save to library"
             } else {
-                "Downloaded links will play without saving"
+                "Downloaded tracks will play without saving"
             }
         }
     }
@@ -343,6 +478,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                         refreshStorageFootprint()
                         val updatedQueue = listOf(saved) + songs.value.filter { it.id != saved.id }
                         playerController.playQueue(updatedQueue, 0)
+                        _isNowPlayingOpen.value = true
                         _linkImportState.update {
                             it.copy(
                                 urlInput = "",
@@ -370,6 +506,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                             sourceUrl = result.sourceUrl
                         )
                         playerController.playQueue(listOf(tempSong), 0)
+                        _isNowPlayingOpen.value = true
                         _linkImportState.update {
                             it.copy(
                                 urlInput = "",
