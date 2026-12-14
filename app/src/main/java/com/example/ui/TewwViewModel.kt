@@ -387,7 +387,12 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     // Visual & playback settings
     fun selectTheme(theme: TewwTheme) {
-        viewModelScope.launch { settingsStore.setTheme(theme) }
+        viewModelScope.launch {
+            settingsStore.setTheme(theme)
+            if (preferences.value.songColorsEnabled && playbackState.value.currentSong != null) {
+                settingsStore.setSongColorsEnabled(false)
+            }
+        }
     }
 
     fun setAnimationsEnabled(enabled: Boolean) {

@@ -35,7 +35,7 @@ jobs:
             echo "Missing KEYSTORE_BASE64 repository secret." >&2
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/release.jks"
 
       - name: Derive version name from Git tag
         id: version

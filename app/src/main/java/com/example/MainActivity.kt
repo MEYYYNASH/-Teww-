@@ -182,6 +182,9 @@ fun TewwApp(
     SideEffect {
         val window = (view.context as? Activity)?.window
         if (window != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced = false
+            }
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = preferences.theme.isLightSurface
             controller.isAppearanceLightNavigationBars = preferences.theme.isLightSurface
@@ -345,6 +348,7 @@ fun TewwApp(
                             TewwTab.SETTINGS -> SettingsScreen(
                                 preferences = preferences,
                                 isPlaying = playbackState.isPlaying,
+                                hasActiveSong = playbackState.currentSong != null,
                                 shuffleEnabled = playbackState.shuffleEnabled,
                                 repeatMode = playbackState.repeatMode,
                                 trackCount = songs.size,

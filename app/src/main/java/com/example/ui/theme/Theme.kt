@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -52,14 +53,6 @@ val LocalTewwColors = staticCompositionLocalOf {
     )
 }
 
-private fun basePaletteFor(theme: TewwTheme): AurixPalette = when (theme) {
-    TewwTheme.VINYL -> VinylPalette
-    TewwTheme.MIDNIGHT -> MidnightPalette
-    TewwTheme.SUNSET -> SunsetPalette
-    TewwTheme.FOREST -> ForestPalette
-    TewwTheme.ORCHID -> OrchidPalette
-}
-
 @Composable
 fun TewwAppTheme(
     selectedTheme: TewwTheme = TewwTheme.VINYL,
@@ -68,14 +61,19 @@ fun TewwAppTheme(
     glassBlurAmount: Int = 22,
     content: @Composable () -> Unit
 ) {
+    val base = paletteForTheme(selectedTheme)
     val target = if (dynamicSongHue != null) {
-        dynamicPaletteForHue(dynamicSongHue, isLight = selectedTheme.isLightSurface)
+        dynamicPaletteForHue(
+            hue = dynamicSongHue,
+            base = base,
+            isLight = selectedTheme.isLightSurface
+        )
     } else {
-        basePaletteFor(selectedTheme)
+        base
     }
 
-    val duration = if (animationsEnabled) 650 else 1
-    val spec = tween<Color>(durationMillis = duration)
+    val duration = if (animationsEnabled) 320 else 1
+    val spec = tween<Color>(durationMillis = duration, easing = FastOutSlowInEasing)
 
     val bg by animateColorAsState(target.bg, spec, label = "bg")
     val paper by animateColorAsState(target.paper, spec, label = "paper")
@@ -90,12 +88,12 @@ fun TewwAppTheme(
     val orb2 by animateColorAsState(target.orb2, spec, label = "orb2")
     val orb3 by animateColorAsState(target.orb3, spec, label = "orb3")
 
-    // Adjust glass opacity gently based on user's Glass blur slider (0..40)
+    // Scale glass frostiness smoothly while preserving card readability on both light & dark themes
     val blurFraction = (glassBlurAmount / 40f).coerceIn(0f, 1f)
     val effectiveGlassAlpha = if (selectedTheme.isLightSurface) {
-        0.48f + (blurFraction * 0.36f)
+        0.64f + (blurFraction * 0.24f)
     } else {
-        0.42f + (blurFraction * 0.34f)
+        0.54f + (blurFraction * 0.26f)
     }
     val glass = glassBase.copy(alpha = effectiveGlassAlpha)
 

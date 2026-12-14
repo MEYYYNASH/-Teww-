@@ -15,8 +15,9 @@ Teww is a native Kotlin + Jetpack Compose music player designed for smooth 60fps
 ## Local Setup
 
 1. Install **JDK 21** and the Android SDK (API 36).
-2. Clone the repository and build the debug APK:
+2. Clone the repository, decode the debug keystore (gitignored), and build the debug APK:
    ```bash
+   base64 --decode debug.keystore.base64 > debug.keystore
    ./gradlew :app:assembleDebug
    ```
 3. Run JVM unit tests:

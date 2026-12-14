@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,19 +15,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,11 +66,13 @@ import com.example.ui.components.VinylDiscCanvas
 import com.example.ui.components.formatFileSize
 import com.example.ui.components.rememberVinylSpinAngle
 import com.example.ui.theme.LocalTewwColors
+import com.example.ui.theme.paletteForTheme
 
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
     isPlaying: Boolean,
+    hasActiveSong: Boolean,
     shuffleEnabled: Boolean,
     repeatMode: Int,
     trackCount: Int,
@@ -121,78 +129,84 @@ fun SettingsScreen(
                 }
             }
 
-            // 5-Theme circular swatch card (.gcard + .swatches)
+            // Live Mini-UI Theme Showcase Card
             item(key = "theme_card") {
-                AurixGlassCard {
-                    Text(
-                        text = "Theme",
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                        color = c.ink
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
+                AurixGlassCard(contentPadding = 0.dp) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TewwTheme.entries.forEach { theme ->
-                            val selected = preferences.theme == theme
-                            val scale by animateFloatAsState(
-                                targetValue = if (selected) 1.08f else 1f,
-                                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-                                label = "swatchScale"
+                        Column {
+                            Text(
+                                text = "Theme",
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                                color = c.ink
                             )
-                            Column(
+                            Text(
+                                text = "${preferences.theme.displayName} · ${if (preferences.theme.isLightSurface) "Light paper" else "Dark studio"}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.mute
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = c.acc.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, c.acc.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = if (preferences.theme.isLightSurface) "Light" else "Dark",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = c.acc,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    // Show an honest banner when Song colors is actively tinting the base theme
+                    AnimatedVisibility(visible = preferences.songColorsEnabled && hasActiveSong) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.acc.copy(alpha = 0.12f))
+                                .border(1.dp, c.acc.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Song colors is tinting this theme from the current track.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = c.ink,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Use pure",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = c.acc,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onSelectTheme(theme) }
-                                    .padding(vertical = 2.dp)
-                                    .testTag("theme_option_${theme.id}"),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .widthIn(max = 56.dp)
-                                        .aspectRatio(1f)
-                                        .scale(scale)
-                                        .then(
-                                            if (selected) {
-                                                Modifier
-                                                    .border(2.dp, c.acc, CircleShape)
-                                                    .padding(4.dp)
-                                            } else {
-                                                Modifier
-                                                    .border(1.dp, c.glassBorder, CircleShape)
-                                                    .padding(1.dp)
-                                            }
-                                        )
-                                        .clip(CircleShape)
-                                ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        drawRect(
-                                            brush = Brush.linearGradient(
-                                                0.0f to Color(theme.swatchPrimaryHex),
-                                                0.495f to Color(theme.swatchPrimaryHex),
-                                                0.505f to Color(theme.swatchAccentHex),
-                                                1.0f to Color(theme.swatchAccentHex),
-                                                start = Offset.Zero,
-                                                end = Offset(size.width, size.height)
-                                            )
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = theme.displayName,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    ),
-                                    color = if (selected) c.ink else c.mute,
-                                    maxLines = 1
-                                )
-                            }
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onToggleSongColors(false) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(items = TewwTheme.entries, key = { it.id }) { theme ->
+                            ThemePreviewCard(
+                                theme = theme,
+                                isSelected = preferences.theme == theme,
+                                onClick = { onSelectTheme(theme) }
+                            )
                         }
                     }
                 }
@@ -216,7 +230,7 @@ fun SettingsScreen(
                     )
                     SettingsToggleRow(
                         title = "Song colors",
-                        subtitle = "App colors follow the song that’s playing",
+                        subtitle = "Blend the playing song’s cover hue into your theme",
                         checked = preferences.songColorsEnabled,
                         onCheckedChange = onToggleSongColors,
                         testTag = "toggle_song_colors"
@@ -490,10 +504,10 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     listOf(
-                        "Song colors: the whole app takes on the color of the playing song from its cover art",
+                        "Live theme preview studio for Vinyl, Midnight, Sunset, Forest & Orchid",
+                        "Song colors blend harmoniously with your selected theme",
                         "Media3 foreground service for lock-screen, Bluetooth & screen-off playback",
                         "Search tab with YouTube discovery, native link import, CSV & .m3u lists",
-                        "5 signature themes: Vinyl, Midnight, Sunset, Forest, Orchid",
                         "Draggable frosted glass nav bar and spinning vinyl turntable player"
                     ).forEach { note ->
                         Text(
@@ -503,6 +517,182 @@ fun SettingsScreen(
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Miniature live UI preview card showing each theme's real background, glowing orbs,
+ * glass hero card, peeking vinyl disc, ink bars, and accent pill.
+ */
+@Composable
+private fun ThemePreviewCard(
+    theme: TewwTheme,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = remember(theme) { paletteForTheme(theme) }
+    val scale by animateFloatAsState(
+        targetValue = if (isSelected) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "themeCardScale"
+    )
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = palette.bg,
+        border = BorderStroke(
+            width = if (isSelected) 2.5.dp else 1.dp,
+            color = if (isSelected) palette.acc else palette.line
+        ),
+        modifier = Modifier
+            .width(126.dp)
+            .height(152.dp)
+            .scale(scale)
+            .testTag("theme_option_${theme.id}")
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Miniature ambient glow orbs matching this theme
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.orb1.copy(alpha = 0.60f), Color.Transparent),
+                        center = Offset(size.width * 0.15f, size.height * 0.12f),
+                        radius = size.width * 0.70f
+                    ),
+                    radius = size.width * 0.70f,
+                    center = Offset(size.width * 0.15f, size.height * 0.12f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.orb2.copy(alpha = 0.55f), Color.Transparent),
+                        center = Offset(size.width * 0.90f, size.height * 0.52f),
+                        radius = size.width * 0.65f
+                    ),
+                    radius = size.width * 0.65f,
+                    center = Offset(size.width * 0.90f, size.height * 0.52f)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Mini header row + active check badge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "TEWW",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        ),
+                        color = palette.ink
+                    )
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(palette.acc),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "Selected",
+                                tint = palette.onAcc,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(palette.acc)
+                        )
+                    }
+                }
+
+                // Miniature frosted hero card with peeking vinyl disc
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(66.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.glass,
+                    border = BorderStroke(1.dp, palette.glassBorder)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Tiny peeking black vinyl disc
+                        Canvas(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .align(Alignment.CenterEnd)
+                                .offset(x = 16.dp)
+                        ) {
+                            val r = size.minDimension / 2f
+                            drawCircle(color = Color(0xFF15110D), radius = r)
+                            drawCircle(color = palette.acc, radius = r * 0.34f)
+                            drawCircle(color = palette.paper, radius = r * 0.09f)
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(46.dp)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(palette.ink)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(32.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(palette.mute)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(30.dp)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(palette.acc)
+                            )
+                        }
+                    }
+                }
+
+                // Theme label + light/dark indicator
+                Column {
+                    Text(
+                        text = theme.displayName,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        ),
+                        color = palette.ink,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (theme.isLightSurface) "Light" else "Dark",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.mute
+                    )
                 }
             }
         }
