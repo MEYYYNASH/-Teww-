@@ -53,7 +53,7 @@ jobs:
         id: ver
         run: |
           VERSION=$(grep -oP 'versionName\s*=\s*.*?"\K[0-9]+\.[0-9]+\.[0-9]+' app/build.gradle.kts | head -n 1)
-          VERSION="${VERSION:-1.2.0}"
+          VERSION="${VERSION:-2.1.0}"
           CODE=$((100 + GITHUB_RUN_NUMBER))
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
@@ -91,7 +91,13 @@ jobs:
           body: |
             Automated build of **TEWW Music ${{ steps.ver.outputs.tag }}** (build #${{ steps.ver.outputs.code }}, commit `${{ github.sha }}`).
 
-            > Note: If upgrading from an older APK signed with a different key shows "App not installed as package conflicts with an existing package", uninstall the old TEWW Music app once and install this APK. Future updates from this repo will install directly over it.
+            ### Highlights
+            - In-app APK updater with live download progress and quick Downloads installer shortcut
+            - Dedicated YouTube tab with official in-app YouTube player & search
+            - Universal Link Import for YouTube, Spotify, Apple Music (with 30s previews), and direct audio URLs
+            - Automatic update check on launch with one-tap update banner on Home
+
+            > Note: If upgrading from an older APK signed with a different key shows "App not installed as package conflicts with an existing package", uninstall the old TEWW Music app once and install this APK. Future updates from this repo use the same signing key and install directly over it.
           prerelease: false
           make_latest: "true"
           fail_on_unmatched_files: true

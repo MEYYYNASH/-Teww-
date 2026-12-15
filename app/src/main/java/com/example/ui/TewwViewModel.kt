@@ -16,17 +16,16 @@ import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistItemEntity
 import com.example.data.local.SongEntity
 import com.example.data.local.TewwDatabase
+import com.example.network.ApkDownloadState
+import com.example.network.ApkUpdateDownloader
 import com.example.network.DownloadManagerEngine
 import com.example.network.GitHubReleaseItem
 import com.example.network.GitHubUpdateChecker
 import com.example.network.LinkImportService
 import com.example.network.LinkInspectResult
-import com.example.network.MusicSearchResult
-import com.example.network.OpenMusicSearchService
-import com.example.network.OpenMusicTrack
-import com.example.network.OpenSearchMode
 import com.example.network.ReleasesListResult
 import com.example.network.ResolvedLinkPreview
+import com.example.network.StartApkDownloadOutcome
 import com.example.network.SelfHostedServerClient
 import com.example.network.ServerAlbum
 import com.example.network.ServerLibrarySnapshot
@@ -35,7 +34,6 @@ import com.example.network.ServerTrack
 import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,7 +45,7 @@ import kotlinx.coroutines.launch
 
 enum class TewwTab(val index: Int) {
     HOME(0),
-    DISCOVER(1),
+    DISCOVER(1), // Dedicated YouTube Hub
     SEARCH(2),
     LIBRARY(3),
     PROFILE(4)
@@ -60,7 +58,7 @@ enum class ProfileSubScreen {
     SELF_HOSTED
 }
 
-enum class SearchSubTab { DISCOVER, LINK }
+enum class SearchSubTab { LINK, YOUTUBE }
 enum class LibrarySubTab { ALL, LIKED, RECENT, LISTS }
 
 enum class LibrarySortOrder(val label: String) {
@@ -71,27 +69,17 @@ enum class LibrarySortOrder(val label: String) {
     DURATION("Duration")
 }
 
-data class DiscoverFeedUiState(
-    val isLoadingHome: Boolean = false,
-    val hasLoadedHome: Boolean = false,
-    val trending: List<OpenMusicTrack> = emptyList(),
-    val newReleases: List<OpenMusicTrack> = emptyList(),
-    val recommended: List<OpenMusicTrack> = emptyList(),
-    val selectedGenre: String = "Lo-Fi",
-    val genreTracks: List<OpenMusicTrack> = emptyList(),
-    val isLoadingGenre: Boolean = false,
-    val errorMessage: String? = null,
-    val resolvingTrackId: String? = null
+data class YouTubeActiveVideo(
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val sourceUrl: String
 )
 
-data class DiscoverSearchUiState(
+data class YouTubeHubUiState(
     val query: String = "",
-    val mode: OpenSearchMode = OpenSearchMode.SONGS,
-    val isSearching: Boolean = false,
-    val hasSearched: Boolean = false,
-    val results: List<OpenMusicTrack> = emptyList(),
-    val errorMessage: String? = null,
-    val resolvingTrackId: String? = null
+    val isResolvingLink: Boolean = false,
+    val activeVideo: YouTubeActiveVideo? = null
 )
 
 data class LinkImportUiState(
@@ -125,10 +113,10 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = LibraryRepository(database.tewwDao(), importer)
     private val settingsStore = SettingsDataStore(application)
     private val linkImportService = LinkImportService()
-    private val openMusicSearchService = OpenMusicSearchService()
     private val downloadEngine = DownloadManagerEngine(repository, viewModelScope)
     private val selfHostedClient = SelfHostedServerClient()
     private val updateChecker = GitHubUpdateChecker()
+    private val apkUpdateDownloader = ApkUpdateDownloader(application, viewModelScope)
     private val playerController = PlayerController(
         context = application,
         scope = viewModelScope,
@@ -159,6 +147,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val playbackState: StateFlow<PlaybackUiState> = playerController.state
+    val apkDownloadStates: StateFlow<Map<String, ApkDownloadState>> = apkUpdateDownloader.states
 
     private val _selectedTab = MutableStateFlow(TewwTab.HOME)
     val selectedTab: StateFlow<TewwTab> = _selectedTab.asStateFlow()
@@ -166,8 +155,11 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val _profileSubScreen = MutableStateFlow(ProfileSubScreen.NONE)
     val profileSubScreen: StateFlow<ProfileSubScreen> = _profileSubScreen.asStateFlow()
 
-    private val _searchSubTab = MutableStateFlow(SearchSubTab.DISCOVER)
+    private val _searchSubTab = MutableStateFlow(SearchSubTab.LINK)
     val searchSubTab: StateFlow<SearchSubTab> = _searchSubTab.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val _librarySubTab = MutableStateFlow(LibrarySubTab.ALL)
     val librarySubTab: StateFlow<LibrarySubTab> = _librarySubTab.asStateFlow()
@@ -184,11 +176,8 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val _isNowPlayingOpen = MutableStateFlow(false)
     val isNowPlayingOpen: StateFlow<Boolean> = _isNowPlayingOpen.asStateFlow()
 
-    private val _discoverFeedState = MutableStateFlow(DiscoverFeedUiState())
-    val discoverFeedState: StateFlow<DiscoverFeedUiState> = _discoverFeedState.asStateFlow()
-
-    private val _discoverSearchState = MutableStateFlow(DiscoverSearchUiState())
-    val discoverSearchState: StateFlow<DiscoverSearchUiState> = _discoverSearchState.asStateFlow()
+    private val _youtubeState = MutableStateFlow(YouTubeHubUiState())
+    val youtubeState: StateFlow<YouTubeHubUiState> = _youtubeState.asStateFlow()
 
     private val _isImportingFiles = MutableStateFlow(false)
     val isImportingFiles: StateFlow<Boolean> = _isImportingFiles.asStateFlow()
@@ -216,6 +205,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     init {
         playerController.connect()
         refreshStorageFootprint()
+        loadReleases(force = false)
         viewModelScope.launch {
             songs.collect { updated ->
                 playerController.refreshSongMetadata(updated)
@@ -235,9 +225,6 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
             if (!_releasesState.value.hasLoadedOnce) {
                 loadReleases(force = false)
             }
-        }
-        if (tab == TewwTab.DISCOVER && !_discoverFeedState.value.hasLoadedHome) {
-            loadDiscoverFeed()
         }
     }
 
@@ -262,6 +249,10 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSearchSubTab(subTab: SearchSubTab) {
         _searchSubTab.value = subTab
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
     }
 
     fun openSearchLinkTab() {
@@ -298,136 +289,104 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         _isNowPlayingOpen.value = false
     }
 
-    // ---- Online Discovery (Open Public Catalog — Zero API Keys) ----
+    // ---- YouTube Hub & Official In-App Embed Player ----
 
-    fun loadDiscoverFeed(force: Boolean = false) {
-        if (_discoverFeedState.value.isLoadingHome) return
-        if (_discoverFeedState.value.hasLoadedHome && !force) return
+    fun updateYouTubeQuery(query: String) {
+        _youtubeState.update { it.copy(query = query) }
+    }
 
-        viewModelScope.launch {
-            _discoverFeedState.update { it.copy(isLoadingHome = true, errorMessage = null) }
-            val genre = _discoverFeedState.value.selectedGenre
-            val recSeed = songs.value.firstOrNull()?.artist
-                ?.takeIf { it.isNotBlank() && !it.equals("Unknown artist", ignoreCase = true) }
-                ?: "Ambient Chill"
-
-            val trendingDef = async { openMusicSearchService.fetchTrending() }
-            val newRelDef = async { openMusicSearchService.fetchNewReleases() }
-            val genreDef = async { openMusicSearchService.fetchByGenre(genre) }
-            val recDef = async { openMusicSearchService.searchTracks(recSeed, OpenSearchMode.SONGS) }
-
-            val trendingRes = trendingDef.await()
-            val newRelRes = newRelDef.await()
-            val genreRes = genreDef.await()
-            val recRes = recDef.await()
-
-            val firstError = listOf(trendingRes, newRelRes, genreRes)
-                .filterIsInstance<MusicSearchResult.Error>()
-                .firstOrNull()?.message
-
-            val trending = (trendingRes as? MusicSearchResult.Success)?.tracks.orEmpty()
-            val newRel = (newRelRes as? MusicSearchResult.Success)?.tracks.orEmpty()
-            val genreTracks = (genreRes as? MusicSearchResult.Success)?.tracks.orEmpty()
-            val recommended = (recRes as? MusicSearchResult.Success)?.tracks.orEmpty()
-
-            _discoverFeedState.update {
-                it.copy(
-                    isLoadingHome = false,
-                    hasLoadedHome = true,
-                    trending = trending,
-                    newReleases = newRel,
-                    genreTracks = genreTracks,
-                    recommended = recommended,
-                    errorMessage = if (trending.isEmpty() && newRel.isEmpty() && genreTracks.isEmpty()) {
-                        firstError ?: "Open catalog is currently unreachable."
-                    } else null
+    fun openYouTubeVideoInApp(videoId: String, title: String, artist: String, sourceUrl: String) {
+        playerController.pause()
+        _youtubeState.update {
+            it.copy(
+                activeVideo = YouTubeActiveVideo(
+                    videoId = videoId,
+                    title = title,
+                    artist = artist,
+                    sourceUrl = sourceUrl
                 )
-            }
+            )
         }
+        _selectedTab.value = TewwTab.DISCOVER
     }
 
-    fun selectDiscoverGenre(genre: String) {
-        _discoverFeedState.update { it.copy(selectedGenre = genre, isLoadingGenre = true) }
-        viewModelScope.launch {
-            when (val res = openMusicSearchService.fetchByGenre(genre)) {
-                is MusicSearchResult.Success -> _discoverFeedState.update {
-                    it.copy(isLoadingGenre = false, genreTracks = res.tracks, errorMessage = null)
-                }
-                is MusicSearchResult.Error -> _discoverFeedState.update {
-                    it.copy(isLoadingGenre = false, errorMessage = res.message)
-                }
-            }
-        }
-    }
-
-    fun updateDiscoverSearchQuery(query: String) {
-        _discoverSearchState.update { it.copy(query = query, errorMessage = null) }
-    }
-
-    fun selectDiscoverSearchMode(mode: OpenSearchMode) {
-        _discoverSearchState.update { it.copy(mode = mode) }
-        if (_discoverSearchState.value.query.isNotBlank()) {
-            searchOpenMusic()
-        }
-    }
-
-    fun searchOpenMusic(queryOverride: String? = null) {
-        val q = (queryOverride ?: _discoverSearchState.value.query).trim()
-        val mode = _discoverSearchState.value.mode
-        if (q.isEmpty()) {
-            _discoverSearchState.update {
-                it.copy(query = "", results = emptyList(), hasSearched = false, errorMessage = null)
-            }
+    fun resolveAndPlayYouTubeLink(rawUrl: String, onFallbackSearch: (String) -> Unit) {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return
+        val directId = LinkImportService.extractYouTubeVideoId(trimmed)
+        if (directId == null) {
+            onFallbackSearch(trimmed)
             return
         }
         viewModelScope.launch {
-            _discoverSearchState.update { it.copy(query = q, isSearching = true, errorMessage = null) }
-            when (val res = openMusicSearchService.searchTracks(q, mode)) {
-                is MusicSearchResult.Success -> _discoverSearchState.update {
-                    it.copy(isSearching = false, hasSearched = true, results = res.tracks, errorMessage = null)
+            _youtubeState.update { it.copy(isResolvingLink = true) }
+            when (val res = linkImportService.inspectLink(trimmed)) {
+                is LinkInspectResult.Ready -> {
+                    playerController.pause()
+                    _youtubeState.update {
+                        it.copy(
+                            isResolvingLink = false,
+                            activeVideo = YouTubeActiveVideo(
+                                videoId = res.preview.youtubeVideoId ?: directId,
+                                title = res.preview.title,
+                                artist = res.preview.artist,
+                                sourceUrl = res.preview.sourceUrl
+                            )
+                        )
+                    }
                 }
-                is MusicSearchResult.Error -> _discoverSearchState.update {
-                    it.copy(isSearching = false, hasSearched = true, errorMessage = res.message)
+                is LinkInspectResult.Failure -> {
+                    playerController.pause()
+                    _youtubeState.update {
+                        it.copy(
+                            isResolvingLink = false,
+                            activeVideo = YouTubeActiveVideo(
+                                videoId = directId,
+                                title = "YouTube Video",
+                                artist = "YouTube",
+                                sourceUrl = trimmed
+                            )
+                        )
+                    }
                 }
             }
         }
     }
 
-    fun enqueueOpenTrackDownload(track: OpenMusicTrack, playOnComplete: Boolean = false) {
+    fun saveActiveYouTubeVideo() {
+        val active = _youtubeState.value.activeVideo ?: return
         viewModelScope.launch {
-            _discoverFeedState.update { it.copy(resolvingTrackId = track.identifier) }
-            _discoverSearchState.update { it.copy(resolvingTrackId = track.identifier) }
-
-            val asset = openMusicSearchService.resolveBestAudioAsset(track)
-            _discoverFeedState.update { it.copy(resolvingTrackId = null) }
-            _discoverSearchState.update { it.copy(resolvingTrackId = null) }
-
-            if (asset == null) {
-                _snackbarMessage.value = "No downloadable audio file found for \"${track.title}\""
-                return@launch
-            }
-
-            _snackbarMessage.value = "Queued \"${asset.title}\" in Downloads"
-            downloadEngine.enqueueDownload(
-                title = asset.title,
-                artist = asset.artist,
-                sourceUrl = asset.downloadUrl,
-                artworkUrl = track.artworkUrl,
-                qualityLabel = asset.qualityLabel,
-                onCompleted = { savedSong ->
-                    refreshStorageFootprint()
-                    if (playOnComplete) {
-                        val updatedQueue = listOf(savedSong) + songs.value.filter { it.id != savedSong.id }
-                        playerController.playQueue(updatedQueue, 0)
-                        _isNowPlayingOpen.value = true
-                    }
-                    _snackbarMessage.value = "Downloaded \"${savedSong.title}\" to offline library"
-                },
-                onError = { err ->
-                    _snackbarMessage.value = "Download failed: $err"
-                }
+            repository.addStreamingReferenceToList(
+                title = active.title,
+                artist = active.artist,
+                sourceUrl = active.sourceUrl,
+                provider = "YouTube",
+                targetPlaylistName = "YouTube Saved"
             )
+            _snackbarMessage.value = "Saved \"${active.title}\" to YouTube Saved"
         }
+    }
+
+    fun closeActiveYouTubeVideo() {
+        _youtubeState.update { it.copy(activeVideo = null) }
+    }
+
+    fun playOfficialAudioPreview(preview: ResolvedLinkPreview) {
+        val url = preview.previewAudioUrl ?: return
+        val tempSong = SongEntity(
+            id = -999L,
+            title = "${preview.title} (30s Preview)",
+            artist = preview.artist,
+            album = preview.provider.displayName,
+            durationMs = 30_000L,
+            hue = AudioFileImporter.deterministicHue("${preview.title}::${preview.artist}"),
+            filePath = url,
+            artworkPath = preview.artworkUrl,
+            sourceUrl = preview.sourceUrl,
+            formatLabel = "PREVIEW"
+        )
+        playerController.playQueue(listOf(tempSong), 0)
+        _isNowPlayingOpen.value = true
     }
 
     // ---- Universal Link Import ----
@@ -761,6 +720,29 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun downloadReleaseApk(
+        release: GitHubReleaseItem,
+        onFallbackBrowser: (String) -> Unit
+    ) {
+        when (val outcome = apkUpdateDownloader.startDownload(release)) {
+            is StartApkDownloadOutcome.Started -> {
+                _snackbarMessage.value = "Downloading ${outcome.fileName} to Downloads..."
+            }
+            is StartApkDownloadOutcome.FallbackToBrowser -> {
+                _snackbarMessage.value = "Opening APK download in browser..."
+                onFallbackBrowser(outcome.url)
+            }
+            is StartApkDownloadOutcome.Rejected -> {
+                _snackbarMessage.value = outcome.message
+            }
+        }
+    }
+
+    fun cancelReleaseApkDownload(tagName: String) {
+        apkUpdateDownloader.cancelDownload(tagName)
+        _snackbarMessage.value = "Canceled APK download"
+    }
+
     // ---- Optional Self-Hosted Server (Navidrome/Subsonic & Jellyfin) ----
 
     fun connectSelfHostedServer(
@@ -898,6 +880,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         sleepTimerJob?.cancel()
+        apkUpdateDownloader.release()
         playerController.release()
         super.onCleared()
     }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.AppConfig
 import com.example.BuildConfig
+import com.example.network.ApkDownloadState
 import com.example.network.GitHubReleaseItem
 import com.example.ui.ReleasesUiState
 import com.example.ui.components.ArrowUpRightIcon
@@ -55,9 +57,13 @@ import com.example.ui.theme.LocalTewwColors
 @Composable
 fun ReleasesScreen(
     releasesState: ReleasesUiState,
+    apkDownloadStates: Map<String, ApkDownloadState>,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onDownloadApkInApp: (GitHubReleaseItem) -> Unit,
+    onCancelApkDownload: (String) -> Unit,
+    onOpenSystemDownloads: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
     val c = LocalTewwColors.current
@@ -106,7 +112,7 @@ fun ReleasesScreen(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "VERSION HISTORY",
+                        text = "UPDATES & VERSIONS",
                         style = MaterialTheme.typography.labelSmall,
                         color = c.accent
                     )
@@ -127,7 +133,7 @@ fun ReleasesScreen(
                         .testTag("releases_refresh_button")
                         .semantics {
                             role = Role.Button
-                            contentDescription = "Refresh releases"
+                            contentDescription = "Check for updates"
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -144,14 +150,18 @@ fun ReleasesScreen(
             }
         }
 
-        // Installed version & repository banner
+        // Installed version & quick update banner
         item(key = "releases_status_banner") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(28.dp))
                     .background(c.card)
-                    .border(1.dp, c.border, RoundedCornerShape(28.dp))
+                    .border(
+                        width = 1.dp,
+                        color = if (hasUpdate) c.accent.copy(alpha = 0.55f) else c.border,
+                        shape = RoundedCornerShape(28.dp)
+                    )
                     .padding(20.dp)
             ) {
                 Row(
@@ -216,6 +226,21 @@ fun ReleasesScreen(
                         ArrowUpRightIcon(tint = c.muted, size = 14.dp)
                     }
                 }
+
+                if (hasUpdate && latestRelease != null && latestRelease.apkDownloadUrl != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = c.border, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    ApkDownloadActionBlock(
+                        release = latestRelease,
+                        downloadState = apkDownloadStates[latestRelease.tagName] ?: ApkDownloadState.Idle,
+                        primaryIdleLabel = "Download & Update (${latestRelease.tagName})",
+                        onDownloadInApp = { onDownloadApkInApp(latestRelease) },
+                        onCancel = { onCancelApkDownload(latestRelease.tagName) },
+                        onOpenDownloads = onOpenSystemDownloads,
+                        onOpenBrowser = { onOpenUrl(latestRelease.apkDownloadUrl) }
+                    )
+                }
             }
         }
 
@@ -238,7 +263,7 @@ fun ReleasesScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Fetching releases from GitHub...",
+                            text = "Checking GitHub Releases...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.muted
                         )
@@ -298,7 +323,11 @@ fun ReleasesScreen(
             items(releasesState.releases, key = { it.tagName }) { release ->
                 ReleaseHistoryCard(
                     release = release,
-                    onDownloadApk = { url -> onOpenUrl(url) },
+                    downloadState = apkDownloadStates[release.tagName] ?: ApkDownloadState.Idle,
+                    onDownloadInApp = { onDownloadApkInApp(release) },
+                    onCancelDownload = { onCancelApkDownload(release.tagName) },
+                    onOpenSystemDownloads = onOpenSystemDownloads,
+                    onOpenBrowserApk = { url -> onOpenUrl(url) },
                     onOpenReleasePage = { onOpenUrl(release.releasePageUrl) }
                 )
             }
@@ -319,11 +348,37 @@ fun ReleasesScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Push a version tag (like v2.0.0) or run the Release APK workflow on GitHub to publish downloadable APKs here.",
+                        text = "Push to GitHub or trigger the Release Build workflow to publish v${BuildConfig.VERSION_NAME} with an installable APK.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted
                     )
                 }
+            }
+        }
+
+        // How in-app APK updates install
+        item(key = "releases_install_tip") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(c.card)
+                    .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "HOW TO INSTALL UPDATES",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.accent
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "1. Tap Download APK to save the update into your device's Downloads folder.\n" +
+                        "2. Tap Open Downloads to Install (or tap the finished download notification) to launch Android's package installer.\n" +
+                        "3. If switching from an older differently signed build causes a package conflict, uninstall the old build once — future releases from ${AppConfig.GITHUB_REPO} update directly in place.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted
+                )
             }
         }
     }
@@ -332,7 +387,11 @@ fun ReleasesScreen(
 @Composable
 private fun ReleaseHistoryCard(
     release: GitHubReleaseItem,
-    onDownloadApk: (String) -> Unit,
+    downloadState: ApkDownloadState,
+    onDownloadInApp: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onOpenSystemDownloads: () -> Unit,
+    onOpenBrowserApk: (String) -> Unit,
     onOpenReleasePage: () -> Unit
 ) {
     val c = LocalTewwColors.current
@@ -410,25 +469,172 @@ private fun ReleaseHistoryCard(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (release.apkDownloadUrl != null) {
-                EditorialPrimaryButton(
-                    text = "Download APK",
-                    onClick = { onDownloadApk(release.apkDownloadUrl) },
-                    leadingIcon = { DownloadIcon(tint = c.onAccent, size = 18.dp) },
+        if (release.apkDownloadUrl != null) {
+            ApkDownloadActionBlock(
+                release = release,
+                downloadState = downloadState,
+                primaryIdleLabel = if (release.isNewerThanInstalled) "Download & Update" else "Download APK",
+                onDownloadInApp = onDownloadInApp,
+                onCancel = onCancelDownload,
+                onOpenDownloads = onOpenSystemDownloads,
+                onOpenBrowser = { onOpenBrowserApk(release.apkDownloadUrl) },
+                secondaryActionLabel = "Release Notes",
+                onSecondaryAction = onOpenReleasePage
+            )
+        } else {
+            EditorialSecondaryButton(
+                text = "Open Release on GitHub",
+                onClick = onOpenReleasePage,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApkDownloadActionBlock(
+    release: GitHubReleaseItem,
+    downloadState: ApkDownloadState,
+    primaryIdleLabel: String,
+    onDownloadInApp: () -> Unit,
+    onCancel: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenBrowser: () -> Unit,
+    secondaryActionLabel: String = "Browser",
+    onSecondaryAction: () -> Unit = onOpenBrowser
+) {
+    val c = LocalTewwColors.current
+    when (downloadState) {
+        is ApkDownloadState.Downloading -> {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val hasTotal = downloadState.totalBytes > 0L
+                val pct = (downloadState.progressFraction * 100f).toInt()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (hasTotal) "Downloading update ($pct%)..." else "Downloading update...",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.accent
+                    )
+                    val progressText = if (hasTotal) {
+                        "${formatBytesReadable(downloadState.bytesDownloaded)} / ${formatBytesReadable(downloadState.totalBytes)}"
+                    } else {
+                        formatBytesReadable(downloadState.bytesDownloaded)
+                    }
+                    Text(
+                        text = progressText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.muted
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (hasTotal) {
+                    LinearProgressIndicator(
+                        progress = { downloadState.progressFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
+                        color = c.accent,
+                        trackColor = c.segmentedBg
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
+                        color = c.accent,
+                        trackColor = c.segmentedBg
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                EditorialSecondaryButton(
+                    text = "Cancel Download",
+                    onClick = onCancel,
                     modifier = Modifier
-                        .weight(1.25f)
-                        .testTag("download_apk_${release.tagName}")
+                        .fillMaxWidth()
+                        .testTag("cancel_apk_${release.tagName}")
                 )
             }
-            EditorialSecondaryButton(
-                text = if (release.apkDownloadUrl != null) "Details" else "Open Release",
-                onClick = onOpenReleasePage,
-                modifier = Modifier.weight(1f)
-            )
+        }
+
+        is ApkDownloadState.Completed -> {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Saved to Downloads: ${downloadState.fileName}",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.accent
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EditorialPrimaryButton(
+                        text = "Open Downloads to Install",
+                        onClick = onOpenDownloads,
+                        modifier = Modifier
+                            .weight(1.45f)
+                            .testTag("install_apk_${release.tagName}")
+                    )
+                    EditorialSecondaryButton(
+                        text = "Browser",
+                        onClick = onOpenBrowser,
+                        modifier = Modifier.weight(0.75f)
+                    )
+                }
+            }
+        }
+
+        is ApkDownloadState.Failed -> {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = downloadState.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.coral
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EditorialPrimaryButton(
+                        text = "Retry Download",
+                        onClick = onDownloadInApp,
+                        modifier = Modifier.weight(1.1f)
+                    )
+                    EditorialSecondaryButton(
+                        text = "Browser",
+                        onClick = onOpenBrowser,
+                        modifier = Modifier.weight(0.9f)
+                    )
+                }
+            }
+        }
+
+        ApkDownloadState.Idle -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                EditorialPrimaryButton(
+                    text = primaryIdleLabel,
+                    onClick = onDownloadInApp,
+                    leadingIcon = { DownloadIcon(tint = c.onAccent, size = 18.dp) },
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .testTag("download_apk_${release.tagName}")
+                )
+                EditorialSecondaryButton(
+                    text = secondaryActionLabel,
+                    onClick = onSecondaryAction,
+                    modifier = Modifier.weight(0.9f)
+                )
+            }
         }
     }
 }

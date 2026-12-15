@@ -37,7 +37,9 @@ data class ResolvedLinkPreview(
     val contentType: LinkContentType,
     val sourceUrl: String,
     val isDirectDownloadable: Boolean,
-    val formatLabel: String = "MP3"
+    val formatLabel: String = "MP3",
+    val youtubeVideoId: String? = null,
+    val previewAudioUrl: String? = null
 )
 
 sealed interface LinkInspectResult {
@@ -47,10 +49,14 @@ sealed interface LinkInspectResult {
 
 /**
  * Universal Link Inspector & Metadata Extractor (OkHttp, zero paid APIs/keys).
- * Recognizes YouTube, YouTube Music, Spotify (song/album/playlist), Apple Music,
+ * Recognizes YouTube, YouTube Music, Spotify, Apple Music (iOS Music via public iTunes Lookup),
  * Deezer, SoundCloud, and direct authorized audio URLs.
- * Strictly respects platform terms: streaming links resolve permitted oEmbed metadata
- * and open the original platform rather than extracting restricted audio streams.
+ *
+ * Strictly respects platform Terms of Service and DRM:
+ * - Authorized direct audio URLs (.mp3, .flac, .wav, .m4a, .aac, .ogg) can be downloaded offline.
+ * - YouTube/YouTube Music links extract official video IDs & oEmbed metadata for in-app embed or opening YouTube.
+ * - Apple Music links resolve official metadata & 30s preview streams via Apple's public iTunes Lookup API.
+ * - Spotify links resolve official oEmbed metadata & open in Spotify without bypassing DRM.
  */
 class LinkImportService(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -62,7 +68,7 @@ class LinkImportService(
     suspend fun inspectLink(rawUrl: String): LinkInspectResult = withContext(Dispatchers.IO) {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) {
-            return@withContext LinkInspectResult.Failure("Paste a music or direct audio link first.")
+            return@withContext LinkInspectResult.Failure("Paste a YouTube, Spotify, Apple Music, or direct audio link first.")
         }
 
         val normalizedUrl = if (trimmed.startsWith("http://", ignoreCase = true) ||
@@ -142,7 +148,7 @@ class LinkImportService(
         }
 
         LinkInspectResult.Failure(
-            "Link is not a supported platform or direct audio file (.mp3, .flac, .wav, .m4a, .aac, .ogg)."
+            "Link is not a supported platform (YouTube, Spotify, Apple Music) or direct audio file (.mp3, .flac, .wav, .m4a, .aac, .ogg)."
         )
     }
 
@@ -151,6 +157,19 @@ class LinkImportService(
         provider: StreamingProvider,
         linkType: LinkContentType
     ): ResolvedLinkPreview {
+        val videoId = if (provider == StreamingProvider.YOUTUBE || provider == StreamingProvider.YOUTUBE_MUSIC) {
+            extractYouTubeVideoId(url)
+        } else null
+
+        // Apple Music (iOS Music): Official free public iTunes Lookup API (zero API key)
+        if (provider == StreamingProvider.APPLE_MUSIC) {
+            val appleId = extractAppleMusicId(url)
+            if (appleId != null) {
+                val lookup = fetchAppleItunesLookup(appleId, url, linkType)
+                if (lookup != null) return lookup
+            }
+        }
+
         val canonicalForOEmbed = if (provider == StreamingProvider.YOUTUBE_MUSIC) {
             url.replace("music.youtube.com", "www.youtube.com", ignoreCase = true)
         } else {
@@ -184,11 +203,12 @@ class LinkImportService(
                             return ResolvedLinkPreview(
                                 title = title,
                                 artist = author.ifBlank { provider.displayName },
-                                artworkUrl = thumb,
+                                artworkUrl = thumb ?: videoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" },
                                 provider = provider,
                                 contentType = linkType,
                                 sourceUrl = url,
-                                isDirectDownloadable = false
+                                isDirectDownloadable = false,
+                                youtubeVideoId = videoId
                             )
                         }
                     }
@@ -200,13 +220,49 @@ class LinkImportService(
         return ResolvedLinkPreview(
             title = fallbackTitle,
             artist = provider.displayName,
-            artworkUrl = null,
+            artworkUrl = videoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" },
             provider = provider,
             contentType = linkType,
             sourceUrl = url,
-            isDirectDownloadable = false
+            isDirectDownloadable = false,
+            youtubeVideoId = videoId
         )
     }
+
+    private fun fetchAppleItunesLookup(
+        appleId: String,
+        sourceUrl: String,
+        linkType: LinkContentType
+    ): ResolvedLinkPreview? = runCatching {
+        val req = Request.Builder()
+            .url("https://itunes.apple.com/lookup?id=$appleId")
+            .header("User-Agent", "TEWW-Music-Android/2.0")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val root = JSONObject(resp.body?.string().orEmpty())
+            val results = root.optJSONArray("results") ?: return@use null
+            if (results.length() == 0) return@use null
+            val item = results.optJSONObject(0) ?: return@use null
+            val title = item.optString("trackName").trim()
+                .ifBlank { item.optString("collectionName").trim() }
+            if (title.isBlank()) return@use null
+            val artist = item.optString("artistName").trim().ifBlank { "Apple Music" }
+            val artRaw = item.optString("artworkUrl100").trim()
+            val hiResArt = artRaw.replace("100x100bb", "600x600bb").takeIf { it.startsWith("http") }
+            val preview = item.optString("previewUrl").trim().takeIf { it.startsWith("https://") }
+            ResolvedLinkPreview(
+                title = title,
+                artist = artist,
+                artworkUrl = hiResArt,
+                provider = StreamingProvider.APPLE_MUSIC,
+                contentType = linkType,
+                sourceUrl = sourceUrl,
+                isDirectDownloadable = false,
+                previewAudioUrl = preview
+            )
+        }
+    }.getOrNull()
 
     private fun detectLinkType(uri: Uri, provider: StreamingProvider): LinkContentType {
         val path = uri.path?.lowercase().orEmpty()
@@ -227,7 +283,14 @@ class LinkImportService(
                 path.contains("/playlist") || (hasListParam && !path.contains("/watch")) -> LinkContentType.PLAYLIST
                 else -> LinkContentType.VIDEO
             }
-            StreamingProvider.APPLE_MUSIC, StreamingProvider.DEEZER -> when {
+            StreamingProvider.APPLE_MUSIC -> when {
+                !uri.getQueryParameter("i").isNullOrBlank() -> LinkContentType.SONG
+                path.contains("/playlist/") -> LinkContentType.PLAYLIST
+                path.contains("/album/") -> LinkContentType.ALBUM
+                path.contains("/song/") -> LinkContentType.SONG
+                else -> LinkContentType.SONG
+            }
+            StreamingProvider.DEEZER -> when {
                 path.contains("/playlist/") -> LinkContentType.PLAYLIST
                 path.contains("/album/") -> LinkContentType.ALBUM
                 else -> LinkContentType.SONG
@@ -239,6 +302,7 @@ class LinkImportService(
 
     companion object {
         private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "wav", "ogg", "flac", "aac", "opus")
+        private val YOUTUBE_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
 
         fun detectStreamingProvider(host: String): StreamingProvider? {
             val h = host.lowercase()
@@ -248,13 +312,42 @@ class LinkImportService(
                     h == "youtube.com" || h.endsWith(".youtube.com") -> StreamingProvider.YOUTUBE
                 h == "spotify.com" || h.endsWith(".spotify.com") ||
                     h == "spotify.link" -> StreamingProvider.SPOTIFY
-                h == "music.apple.com" || h.endsWith(".music.apple.com") -> StreamingProvider.APPLE_MUSIC
+                h == "music.apple.com" || h.endsWith(".music.apple.com") ||
+                    h == "itunes.apple.com" -> StreamingProvider.APPLE_MUSIC
                 h == "deezer.com" || h.endsWith(".deezer.com") ||
                     h == "deezer.page.link" -> StreamingProvider.DEEZER
                 h == "soundcloud.com" || h.endsWith(".soundcloud.com") ||
                     h == "on.soundcloud.com" -> StreamingProvider.SOUNDCLOUD
                 else -> null
             }
+        }
+
+        /**
+         * Safely extracts an 11-character YouTube video ID from standard YouTube / YouTube Music URLs.
+         */
+        fun extractYouTubeVideoId(rawUrl: String): String? {
+            val trimmed = rawUrl.trim()
+            val patterns = listOf(
+                Regex("[?&]v=([A-Za-z0-9_-]{11})"),
+                Regex("youtu\\.be/([A-Za-z0-9_-]{11})"),
+                Regex("youtube\\.com/(?:embed|shorts|live)/([A-Za-z0-9_-]{11})")
+            )
+            for (regex in patterns) {
+                val id = regex.find(trimmed)?.groupValues?.getOrNull(1)
+                if (id != null && YOUTUBE_ID_REGEX.matches(id)) return id
+            }
+            return null
+        }
+
+        /**
+         * Extracts the numeric track (`?i=`) or album ID from an Apple Music / iTunes URL.
+         */
+        fun extractAppleMusicId(rawUrl: String): String? {
+            val trackParam = Regex("[?&]i=(\\d{5,})").find(rawUrl)?.groupValues?.getOrNull(1)
+            if (trackParam != null) return trackParam
+            val cleanPath = rawUrl.substringBefore('?').substringBefore('#')
+            val pathId = Regex("/(\\d{5,})(?:/?$)").find(cleanPath)?.groupValues?.getOrNull(1)
+            return pathId
         }
 
         private fun guessFormatFromMime(mime: String): String = when {
@@ -269,7 +362,7 @@ class LinkImportService(
             val segments = Uri.parse(url).pathSegments.orEmpty()
             val candidate = segments.lastOrNull { seg ->
                 seg.length > 2 && !seg.all { it.isDigit() } &&
-                    seg.lowercase() !in setOf("track", "album", "watch", "playlist", "artist")
+                    seg.lowercase() !in setOf("track", "album", "watch", "playlist", "artist", "song")
             } ?: return null
             return candidate
                 .replace('-', ' ')

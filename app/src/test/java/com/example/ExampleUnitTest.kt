@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.AudioFileImporter
 import com.example.data.TracklistParser
+import com.example.network.ApkUpdateDownloader
 import com.example.network.GitHubUpdateChecker
 import com.example.network.LinkImportService
 import com.example.network.StreamingProvider
@@ -67,5 +68,53 @@ class ExampleUnitTest {
         assertEquals(1, m3u.size)
         assertEquals("Midnight Rain", m3u[0].title)
         assertEquals("Suly Pheng", m3u[0].artist)
+    }
+
+    @Test
+    fun youtubeVideoIdExtractionHandlesAllStandardFormats() {
+        assertEquals("dQw4w9WgXcQ", LinkImportService.extractYouTubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", LinkImportService.extractYouTubeVideoId("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDAMVM"))
+        assertEquals("dQw4w9WgXcQ", LinkImportService.extractYouTubeVideoId("https://youtu.be/dQw4w9WgXcQ?si=abc"))
+        assertEquals("dQw4w9WgXcQ", LinkImportService.extractYouTubeVideoId("https://www.youtube.com/shorts/dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", LinkImportService.extractYouTubeVideoId("https://www.youtube.com/embed/dQw4w9WgXcQ"))
+        assertNull(LinkImportService.extractYouTubeVideoId("https://www.youtube.com/watch?v=short"))
+        assertNull(LinkImportService.extractYouTubeVideoId("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"))
+    }
+
+    @Test
+    fun appleMusicIdExtractionPrefersTrackParamOverAlbumPath() {
+        assertEquals(
+            "1440857786",
+            LinkImportService.extractAppleMusicId("https://music.apple.com/us/album/example/1440857781?i=1440857786")
+        )
+        assertEquals(
+            "1440857781",
+            LinkImportService.extractAppleMusicId("https://music.apple.com/us/album/example/1440857781")
+        )
+        assertNull(LinkImportService.extractAppleMusicId("https://music.apple.com/us/browse"))
+    }
+
+    @Test
+    fun apkUpdateDownloaderValidatesGitHubHttpsApkUrls() {
+        assertTrue(
+            ApkUpdateDownloader.isTrustedReleaseApkUrl(
+                "https://github.com/MEYYYNASH/-Teww-/releases/download/v2.1.0/TEWW-Music-v2.1.0.apk"
+            )
+        )
+        assertTrue(
+            ApkUpdateDownloader.isTrustedReleaseApkUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset/TEWW-Music-v2.1.0.apk?token=abc"
+            )
+        )
+        assertFalse(ApkUpdateDownloader.isTrustedReleaseApkUrl("http://github.com/MEYYYNASH/-Teww-/app.apk"))
+        assertFalse(ApkUpdateDownloader.isTrustedReleaseApkUrl("https://evil.example.com/fake.apk"))
+        assertFalse(ApkUpdateDownloader.isTrustedReleaseApkUrl("https://github.com/MEYYYNASH/-Teww-/releases/tag/v2.1.0"))
+    }
+
+    @Test
+    fun apkFilenameSanitizationPreservesSafeApkName() {
+        assertEquals("TEWW-Music-v2.1.0.apk", ApkUpdateDownloader.sanitizeApkFileName("TEWW-Music-v2.1.0.apk"))
+        assertEquals("TEWW-Music-v2.1.0.apk", ApkUpdateDownloader.sanitizeApkFileName("../TEWW Music/v2.1.0"))
+        assertEquals("TEWW-Music-update.apk", ApkUpdateDownloader.sanitizeApkFileName("   "))
     }
 }

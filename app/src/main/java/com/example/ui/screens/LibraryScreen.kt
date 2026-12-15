@@ -267,7 +267,7 @@ fun LibraryScreen(
                             icon = { FolderIcon(tint = c.accent, size = 28.dp) },
                             heading = if (songs.isEmpty()) "No offline songs yet" else "No matching songs",
                             body = if (songs.isEmpty()) {
-                                "Tap Import to pick audio files, tap the folder icon to scan a directory, or download from Discover."
+                                "Tap Import to pick audio files, tap the folder icon to scan a directory, or paste a link in Search."
                             } else {
                                 "No songs matched \"$searchQuery\"."
                             },

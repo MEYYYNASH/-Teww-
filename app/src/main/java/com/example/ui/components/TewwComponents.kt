@@ -81,7 +81,7 @@ fun FloatingPillNavBar(
     val c = LocalTewwColors.current
     val items = listOf(
         Triple(TewwTab.HOME, "Home", "nav_home"),
-        Triple(TewwTab.DISCOVER, "Discover", "nav_discover"),
+        Triple(TewwTab.DISCOVER, "YouTube", "nav_youtube"),
         Triple(TewwTab.SEARCH, "Search", "nav_search"),
         Triple(TewwTab.LIBRARY, "Library", "nav_library"),
         Triple(TewwTab.PROFILE, "Profile", "nav_profile")
@@ -142,7 +142,7 @@ fun FloatingPillNavBar(
                 ) {
                     when (tab) {
                         TewwTab.HOME -> HomeIcon(tint = contentTint, size = 19.dp)
-                        TewwTab.DISCOVER -> DiscoverIcon(tint = contentTint, size = 19.dp)
+                        TewwTab.DISCOVER -> PlayIcon(tint = contentTint, size = 18.dp)
                         TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = 19.dp)
                         TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = 19.dp)
                         TewwTab.PROFILE -> ProfileIcon(tint = contentTint, size = 19.dp)

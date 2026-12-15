@@ -72,7 +72,8 @@ import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.components.OpenSourceLicensesDialog
 import com.example.ui.components.TracklistImportSheet
-import com.example.ui.screens.DiscoverScreen
+import com.example.network.ApkUpdateDownloader
+import com.example.network.LinkImportService
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -82,6 +83,7 @@ import com.example.ui.screens.ReleasesScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SelfHostedScreen
 import com.example.ui.screens.TewwSplashScreen
+import com.example.ui.screens.YouTubeScreen
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.TewwAppTheme
 import java.net.URLEncoder
@@ -123,16 +125,17 @@ fun TewwApp(
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val profileSubScreen by viewModel.profileSubScreen.collectAsStateWithLifecycle()
     val searchSubTab by viewModel.searchSubTab.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val librarySubTab by viewModel.librarySubTab.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
     val librarySortOrder by viewModel.librarySortOrder.collectAsStateWithLifecycle()
     val openPlaylistId by viewModel.openPlaylistId.collectAsStateWithLifecycle()
     val isNowPlayingOpen by viewModel.isNowPlayingOpen.collectAsStateWithLifecycle()
-    val discoverFeedState by viewModel.discoverFeedState.collectAsStateWithLifecycle()
-    val discoverSearchState by viewModel.discoverSearchState.collectAsStateWithLifecycle()
+    val youtubeState by viewModel.youtubeState.collectAsStateWithLifecycle()
     val isImportingFiles by viewModel.isImportingFiles.collectAsStateWithLifecycle()
     val linkImportState by viewModel.linkImportState.collectAsStateWithLifecycle()
     val releasesState by viewModel.releasesState.collectAsStateWithLifecycle()
+    val apkDownloadStates by viewModel.apkDownloadStates.collectAsStateWithLifecycle()
     val selfHostedState by viewModel.selfHostedState.collectAsStateWithLifecycle()
     val sleepTimerSeconds by viewModel.sleepTimerSeconds.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
@@ -248,6 +251,12 @@ fun TewwApp(
         }
     }
 
+    val availableUpdate = remember(releasesState.releases) {
+        val latest = releasesState.releases.firstOrNull { it.isLatest }
+            ?: releasesState.releases.firstOrNull()
+        latest?.takeIf { it.isNewerThanInstalled }
+    }
+
     TewwAppTheme(darkMode = preferences.darkMode) {
         val c = LocalTewwColors.current
         val hasMiniPlayer = playbackState.currentSong != null
@@ -286,9 +295,22 @@ fun TewwApp(
                         when {
                             tab == TewwTab.PROFILE && subScreen == ProfileSubScreen.RELEASES -> ReleasesScreen(
                                 releasesState = releasesState,
+                                apkDownloadStates = apkDownloadStates,
                                 bottomContentPadding = bottomContentPadding,
                                 onBack = { viewModel.openProfileSubScreen(ProfileSubScreen.NONE) },
                                 onRefresh = { viewModel.loadReleases(force = true) },
+                                onDownloadApkInApp = { release ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.downloadReleaseApk(release) { fallbackUrl ->
+                                        openExternalUrl(context, fallbackUrl)
+                                    }
+                                },
+                                onCancelApkDownload = viewModel::cancelReleaseApkDownload,
+                                onOpenSystemDownloads = {
+                                    if (!ApkUpdateDownloader.openSystemDownloadsForInstall(context)) {
+                                        viewModel.showToast("Open your device's Downloads app to install the APK")
+                                    }
+                                },
                                 onOpenUrl = { url -> openExternalUrl(context, url) }
                             )
 
@@ -329,6 +351,7 @@ fun TewwApp(
                                 currentSong = playbackState.currentSong,
                                 isPlaying = playbackState.isPlaying,
                                 isImportingFiles = isImportingFiles,
+                                availableUpdate = availableUpdate,
                                 bottomContentPadding = bottomContentPadding,
                                 onImportAudioClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
                                 onScanFolderClick = { folderPickerLauncher.launch(null) },
@@ -354,20 +377,52 @@ fun TewwApp(
                                 onRequestRemoveSong = { songToRemove = it }
                             )
 
-                            tab == TewwTab.DISCOVER -> DiscoverScreen(
-                                feedState = discoverFeedState,
-                                bottomContentPadding = bottomContentPadding,
-                                onRefresh = { viewModel.loadDiscoverFeed(force = true) },
-                                onSelectGenre = viewModel::selectDiscoverGenre,
-                                onDownloadTrack = { track, playOnComplete ->
-                                    ensureNotificationPermissionIfNeeded()
-                                    viewModel.enqueueOpenTrackDownload(track, playOnComplete)
+                            tab == TewwTab.DISCOVER -> {
+                                val savedYouTube = remember(playlistItems) {
+                                    playlistItems.filter { item ->
+                                        item.refProvider?.contains("YouTube", ignoreCase = true) == true ||
+                                            (item.refSourceUrl?.let { LinkImportService.extractYouTubeVideoId(it) } != null)
+                                    }
                                 }
-                            )
+                                YouTubeScreen(
+                                    uiState = youtubeState,
+                                    savedYouTubeItems = savedYouTube,
+                                    bottomContentPadding = bottomContentPadding,
+                                    onQueryChange = viewModel::updateYouTubeQuery,
+                                    onSubmitQueryOrLink = { override ->
+                                        val input = override ?: youtubeState.query
+                                        viewModel.resolveAndPlayYouTubeLink(input) { query ->
+                                            openYouTubeSearch(context, query)
+                                        }
+                                    },
+                                    onPlaySavedItem = { item ->
+                                        val url = item.refSourceUrl.orEmpty()
+                                        val vid = LinkImportService.extractYouTubeVideoId(url)
+                                        if (vid != null) {
+                                            viewModel.openYouTubeVideoInApp(
+                                                videoId = vid,
+                                                title = item.refTitle ?: "YouTube Track",
+                                                artist = item.refArtist ?: "YouTube",
+                                                sourceUrl = url
+                                            )
+                                        } else if (url.isNotBlank()) {
+                                            openExternalUrl(context, url)
+                                        } else {
+                                            openYouTubeSearch(context, "${item.refTitle.orEmpty()} ${item.refArtist.orEmpty()}".trim())
+                                        }
+                                    },
+                                    onSaveActiveVideo = viewModel::saveActiveYouTubeVideo,
+                                    onCloseActiveVideo = viewModel::closeActiveYouTubeVideo,
+                                    onOpenYouTubeSearch = { q -> openYouTubeSearch(context, q) },
+                                    onOpenExternalUrl = { url -> openExternalUrl(context, url) },
+                                    onOpenLinkImportTab = viewModel::openSearchLinkTab,
+                                    onShowToast = viewModel::showToast
+                                )
+                            }
 
                             tab == TewwTab.SEARCH -> SearchScreen(
                                 subTab = searchSubTab,
-                                searchState = discoverSearchState,
+                                searchQuery = searchQuery,
                                 songs = songs,
                                 playlists = playlists,
                                 currentSongId = playbackState.currentSong?.id,
@@ -375,13 +430,8 @@ fun TewwApp(
                                 saveCopyToLibrary = preferences.saveCopyToLibrary,
                                 bottomContentPadding = bottomContentPadding,
                                 onSelectSubTab = viewModel::selectSearchSubTab,
-                                onSearchQueryChange = viewModel::updateDiscoverSearchQuery,
-                                onSelectSearchMode = viewModel::selectDiscoverSearchMode,
-                                onSubmitSearch = viewModel::searchOpenMusic,
-                                onDownloadOpenTrack = { track ->
-                                    ensureNotificationPermissionIfNeeded()
-                                    viewModel.enqueueOpenTrackDownload(track, playOnComplete = true)
-                                },
+                                onSearchQueryChange = viewModel::updateSearchQuery,
+                                onSearchYouTube = { q -> openYouTubeSearch(context, q) },
                                 onPlaySong = { song ->
                                     ensureNotificationPermissionIfNeeded()
                                     viewModel.playSongFromList(songs, song, openPlayer = true)
@@ -393,6 +443,23 @@ fun TewwApp(
                                 onLinkUrlChange = viewModel::updateLinkInput,
                                 onSaveCopyChange = viewModel::setSaveCopyToLibrary,
                                 onInspectLink = viewModel::inspectLinkUrl,
+                                onPlayYouTubePreview = { preview ->
+                                    val vid = preview.youtubeVideoId
+                                    if (vid != null) {
+                                        viewModel.openYouTubeVideoInApp(
+                                            videoId = vid,
+                                            title = preview.title,
+                                            artist = preview.artist,
+                                            sourceUrl = preview.sourceUrl
+                                        )
+                                    } else {
+                                        openExternalUrl(context, preview.sourceUrl)
+                                    }
+                                },
+                                onPlayAudioPreview = { preview ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.playOfficialAudioPreview(preview)
+                                },
                                 onSaveLinkPreview = viewModel::saveLinkPreviewToList,
                                 onDownloadDirectLink = { preview ->
                                     ensureNotificationPermissionIfNeeded()

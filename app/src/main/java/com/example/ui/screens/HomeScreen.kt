@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.SongEntity
+import com.example.network.GitHubReleaseItem
 import com.example.ui.components.CoverArtThumb
 import com.example.ui.components.EditorialActionRow
 import com.example.ui.components.EditorialPrimaryButton
@@ -59,6 +60,7 @@ fun HomeScreen(
     currentSong: SongEntity?,
     isPlaying: Boolean,
     isImportingFiles: Boolean,
+    availableUpdate: GitHubReleaseItem? = null,
     bottomContentPadding: Dp,
     onImportAudioClick: () -> Unit,
     onScanFolderClick: () -> Unit,
@@ -114,6 +116,55 @@ fun HomeScreen(
                     size = 48.dp,
                     floatHero = true
                 )
+            }
+        }
+
+        if (availableUpdate != null) {
+            item(key = "home_update_banner") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(c.softTint)
+                        .border(1.dp, c.accent.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenReleasesClick)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("home_update_available_banner"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(c.accent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TagReleaseIcon(tint = c.onAccent, size = 18.dp)
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Update available · ${availableUpdate.tagName}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Tap to download & install the latest APK",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Update",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accent
+                    )
+                }
             }
         }
 

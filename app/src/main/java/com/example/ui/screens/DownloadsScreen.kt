@@ -208,7 +208,7 @@ fun DownloadsScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Download tracks from Discover, direct audio links, or your self-hosted server. Pause and resume anytime.",
+                        text = "Download authorized direct audio links or tracks from your self-hosted server. Pause and resume anytime.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted
                     )

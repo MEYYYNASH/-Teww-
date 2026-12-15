@@ -850,7 +850,7 @@ fun OpenSourceLicensesDialog(
         "Coil" to "Apache 2.0 · Embedded & remote artwork rendering",
         "Kotlinx Coroutines" to "Apache 2.0 · Structured concurrency",
         "Fraunces & Inter Typefaces" to "SIL Open Font License 1.1",
-        "Internet Archive Open Audio Catalog" to "Public domain & Creative Commons discovery (no API keys)",
+        "YouTube oEmbed & Apple iTunes Lookup" to "Official public metadata & 30s previews (no API keys)",
         "Navidrome / Subsonic & Jellyfin APIs" to "Optional self-hosted personal music streaming"
     )
 
