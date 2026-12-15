@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -55,22 +56,31 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.DownloadStatus
 import com.example.data.local.SongEntity
 import com.example.ui.LibrarySubTab
+import com.example.ui.ProfileSubScreen
 import com.example.ui.TewwTab
 import com.example.ui.TewwViewModel
 import com.example.ui.components.AddToListDialog
 import com.example.ui.components.ConfirmClearLibraryDialog
 import com.example.ui.components.ConfirmRemoveSongDialog
+import com.example.ui.components.CreatePlaylistDialog
+import com.example.ui.components.EditMetadataDialog
 import com.example.ui.components.EditorialToastHost
 import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.FloatingPillNavBar
+import com.example.ui.components.OpenSourceLicensesDialog
 import com.example.ui.components.TracklistImportSheet
+import com.example.ui.screens.DiscoverScreen
+import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingSheet
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.ReleasesScreen
 import com.example.ui.screens.SearchScreen
-import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SelfHostedScreen
 import com.example.ui.screens.TewwSplashScreen
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.TewwAppTheme
@@ -105,19 +115,26 @@ fun TewwApp(
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
+    val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val playlistItems by viewModel.playlistItems.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val profileSubScreen by viewModel.profileSubScreen.collectAsStateWithLifecycle()
     val searchSubTab by viewModel.searchSubTab.collectAsStateWithLifecycle()
     val librarySubTab by viewModel.librarySubTab.collectAsStateWithLifecycle()
+    val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
+    val librarySortOrder by viewModel.librarySortOrder.collectAsStateWithLifecycle()
     val openPlaylistId by viewModel.openPlaylistId.collectAsStateWithLifecycle()
     val isNowPlayingOpen by viewModel.isNowPlayingOpen.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
+    val discoverFeedState by viewModel.discoverFeedState.collectAsStateWithLifecycle()
+    val discoverSearchState by viewModel.discoverSearchState.collectAsStateWithLifecycle()
     val isImportingFiles by viewModel.isImportingFiles.collectAsStateWithLifecycle()
     val linkImportState by viewModel.linkImportState.collectAsStateWithLifecycle()
-    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val releasesState by viewModel.releasesState.collectAsStateWithLifecycle()
+    val selfHostedState by viewModel.selfHostedState.collectAsStateWithLifecycle()
+    val sleepTimerSeconds by viewModel.sleepTimerSeconds.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
@@ -126,7 +143,10 @@ fun TewwApp(
     var tracklistBodyInput by remember { mutableStateOf("") }
     var songToRemove by remember { mutableStateOf<SongEntity?>(null) }
     var songToAddToList by remember { mutableStateOf<SongEntity?>(null) }
+    var songToEditMeta by remember { mutableStateOf<SongEntity?>(null) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showClearLibraryDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
     var showLaunchSplash by remember { mutableStateOf(true) }
     var showReplaySplash by remember { mutableStateOf(false) }
 
@@ -146,6 +166,15 @@ fun TewwApp(
     ) { uris ->
         if (uris.isNotEmpty()) {
             viewModel.importLocalAudioFiles(uris)
+        }
+    }
+
+    // Zero-permission SAF folder scanner (MP3, FLAC, WAV, AAC, OGG, M4A)
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.scanMusicFolder(treeUri)
         }
     }
 
@@ -184,7 +213,6 @@ fun TewwApp(
 
     val splashVisible = showLaunchSplash || showReplaySplash
 
-    // System bar icons follow Light / Dark theme (light icons over dark #100E18 splash)
     SideEffect {
         val window = (view.context as? Activity)?.window
         if (window != null) {
@@ -198,10 +226,10 @@ fun TewwApp(
         }
     }
 
-    // Hardware back: close player/sheet -> close playlist -> Home tab -> exit
     val canHandleTabBack = selectedTab != TewwTab.HOME &&
         !isNowPlayingOpen &&
         !showTracklistSheet &&
+        profileSubScreen == ProfileSubScreen.NONE &&
         !(selectedTab == TewwTab.LIBRARY && librarySubTab == LibrarySubTab.LISTS && openPlaylistId != null)
 
     BackHandler(enabled = canHandleTabBack) {
@@ -211,6 +239,12 @@ fun TewwApp(
     val ensureNotificationPermissionIfNeeded = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val activeDownloadCount = remember(downloads) {
+        downloads.count {
+            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
         }
     }
 
@@ -243,24 +277,64 @@ fun TewwApp(
                         .statusBarsPadding()
                 ) {
                     AnimatedContent(
-                        targetState = selectedTab,
+                        targetState = Pair(selectedTab, profileSubScreen),
                         transitionSpec = {
                             fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
                         },
                         label = "tabTransition"
-                    ) { tab ->
-                        when (tab) {
-                            TewwTab.HOME -> HomeScreen(
+                    ) { (tab, subScreen) ->
+                        when {
+                            tab == TewwTab.PROFILE && subScreen == ProfileSubScreen.RELEASES -> ReleasesScreen(
+                                releasesState = releasesState,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { viewModel.openProfileSubScreen(ProfileSubScreen.NONE) },
+                                onRefresh = { viewModel.loadReleases(force = true) },
+                                onOpenUrl = { url -> openExternalUrl(context, url) }
+                            )
+
+                            tab == TewwTab.PROFILE && subScreen == ProfileSubScreen.DOWNLOADS -> DownloadsScreen(
+                                downloads = downloads,
+                                storageBytes = storageBytes,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { viewModel.openProfileSubScreen(ProfileSubScreen.NONE) },
+                                onPause = viewModel::pauseDownload,
+                                onResume = viewModel::resumeDownload,
+                                onCancel = viewModel::cancelDownload,
+                                onDeleteRecord = viewModel::deleteDownloadRecord,
+                                onClearFinished = viewModel::clearFinishedDownloads,
+                                onPlayCompleted = { record ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.playCompletedDownload(record)
+                                }
+                            )
+
+                            tab == TewwTab.PROFILE && subScreen == ProfileSubScreen.SELF_HOSTED -> SelfHostedScreen(
+                                preferences = preferences,
+                                serverState = selfHostedState,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { viewModel.openProfileSubScreen(ProfileSubScreen.NONE) },
+                                onConnect = viewModel::connectSelfHostedServer,
+                                onDisconnect = viewModel::disconnectSelfHostedServer,
+                                onOpenAlbum = viewModel::openServerAlbum,
+                                onStreamTrack = { list, track ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.streamServerTrack(list, track)
+                                },
+                                onDownloadTrack = viewModel::downloadServerTrack
+                            )
+
+                            tab == TewwTab.HOME -> HomeScreen(
                                 songs = songs,
+                                recentlyPlayed = recentlyPlayed,
                                 currentSong = playbackState.currentSong,
                                 isPlaying = playbackState.isPlaying,
                                 isImportingFiles = isImportingFiles,
                                 bottomContentPadding = bottomContentPadding,
-                                onImportAudioClick = {
-                                    audioPickerLauncher.launch(arrayOf("audio/*"))
-                                },
+                                onImportAudioClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
+                                onScanFolderClick = { folderPickerLauncher.launch(null) },
                                 onPasteLinkClick = viewModel::openSearchLinkTab,
                                 onImportPlaylistClick = { showTracklistSheet = true },
+                                onOpenReleasesClick = { viewModel.openProfileSubScreen(ProfileSubScreen.RELEASES) },
                                 onJumpBackInClick = { song ->
                                     ensureNotificationPermissionIfNeeded()
                                     if (playbackState.currentSong?.id == song.id) {
@@ -276,58 +350,78 @@ fun TewwApp(
                                 },
                                 onToggleLike = viewModel::toggleLike,
                                 onRequestAddToList = { songToAddToList = it },
+                                onRequestEditMetadata = { songToEditMeta = it },
                                 onRequestRemoveSong = { songToRemove = it }
                             )
 
-                            TewwTab.SEARCH -> SearchScreen(
+                            tab == TewwTab.DISCOVER -> DiscoverScreen(
+                                feedState = discoverFeedState,
+                                bottomContentPadding = bottomContentPadding,
+                                onRefresh = { viewModel.loadDiscoverFeed(force = true) },
+                                onSelectGenre = viewModel::selectDiscoverGenre,
+                                onDownloadTrack = { track, playOnComplete ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.enqueueOpenTrackDownload(track, playOnComplete)
+                                }
+                            )
+
+                            tab == TewwTab.SEARCH -> SearchScreen(
                                 subTab = searchSubTab,
-                                searchQuery = searchQuery,
-                                discoverState = discoverState,
+                                searchState = discoverSearchState,
                                 songs = songs,
+                                playlists = playlists,
                                 currentSongId = playbackState.currentSong?.id,
                                 linkState = linkImportState,
                                 saveCopyToLibrary = preferences.saveCopyToLibrary,
                                 bottomContentPadding = bottomContentPadding,
                                 onSelectSubTab = viewModel::selectSearchSubTab,
-                                onSearchQueryChange = viewModel::updateSearchQuery,
-                                onDiscoverQueryChange = viewModel::updateDiscoverQuery,
-                                onSubmitDiscoverSearch = viewModel::searchOpenMusic,
-                                onDownloadAndPlayOpenTrack = { track ->
+                                onSearchQueryChange = viewModel::updateDiscoverSearchQuery,
+                                onSelectSearchMode = viewModel::selectDiscoverSearchMode,
+                                onSubmitSearch = viewModel::searchOpenMusic,
+                                onDownloadOpenTrack = { track ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.downloadAndPlayOpenTrack(track, openPlayer = true)
+                                    viewModel.enqueueOpenTrackDownload(track, playOnComplete = true)
                                 },
-                                onSearchYouTube = { query -> openYouTubeSearch(context, query) },
                                 onPlaySong = { song ->
                                     ensureNotificationPermissionIfNeeded()
                                     viewModel.playSongFromList(songs, song, openPlayer = true)
                                 },
                                 onToggleLike = viewModel::toggleLike,
                                 onRequestAddToList = { songToAddToList = it },
+                                onRequestEditMetadata = { songToEditMeta = it },
                                 onRequestRemoveSong = { songToRemove = it },
                                 onLinkUrlChange = viewModel::updateLinkInput,
                                 onSaveCopyChange = viewModel::setSaveCopyToLibrary,
-                                onSubmitLink = {
+                                onInspectLink = viewModel::inspectLinkUrl,
+                                onSaveLinkPreview = viewModel::saveLinkPreviewToList,
+                                onDownloadDirectLink = { preview ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.submitLinkImport()
+                                    viewModel.downloadDirectLinkPreview(preview)
                                 },
+                                onOpenExternalUrl = { url -> openExternalUrl(context, url) },
                                 onOpenTracklistSheet = { showTracklistSheet = true },
                                 onShowToast = viewModel::showToast
                             )
 
-                            TewwTab.LIBRARY -> LibraryScreen(
+                            tab == TewwTab.LIBRARY -> LibraryScreen(
                                 songs = songs,
                                 likedSongs = likedSongs,
+                                recentlyPlayed = recentlyPlayed,
                                 playlists = playlists,
                                 playlistItems = playlistItems,
                                 subTab = librarySubTab,
+                                searchQuery = librarySearchQuery,
+                                sortOrder = librarySortOrder,
                                 openPlaylistId = openPlaylistId,
                                 currentSongId = playbackState.currentSong?.id,
                                 bottomContentPadding = bottomContentPadding,
                                 onSelectSubTab = viewModel::selectLibrarySubTab,
+                                onSearchQueryChange = viewModel::updateLibrarySearchQuery,
+                                onSelectSortOrder = viewModel::selectLibrarySortOrder,
                                 onOpenPlaylist = viewModel::openPlaylist,
-                                onImportAudioClick = {
-                                    audioPickerLauncher.launch(arrayOf("audio/*"))
-                                },
+                                onImportAudioClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
+                                onScanFolderClick = { folderPickerLauncher.launch(null) },
+                                onCreatePlaylistClick = { showCreatePlaylistDialog = true },
                                 onOpenTracklistSheet = { showTracklistSheet = true },
                                 onDeletePlaylist = viewModel::deletePlaylist,
                                 onPlayFromQueue = { queue, song ->
@@ -336,29 +430,36 @@ fun TewwApp(
                                 },
                                 onToggleLike = viewModel::toggleLike,
                                 onRequestAddToList = { songToAddToList = it },
+                                onRequestEditMetadata = { songToEditMeta = it },
                                 onRequestRemoveSong = { songToRemove = it },
+                                onOpenExternalUrl = { url -> openExternalUrl(context, url) },
                                 onSearchYouTube = { query -> openYouTubeSearch(context, query) }
                             )
 
-                            TewwTab.SETTINGS -> SettingsScreen(
+                            else -> ProfileScreen(
                                 preferences = preferences,
                                 trackCount = songs.size,
+                                likedCount = likedSongs.size,
+                                activeDownloadCount = activeDownloadCount,
                                 storageBytes = storageBytes,
-                                updateState = updateState,
+                                releasesState = releasesState,
                                 bottomContentPadding = bottomContentPadding,
+                                onOpenReleases = { viewModel.openProfileSubScreen(ProfileSubScreen.RELEASES) },
+                                onOpenDownloads = { viewModel.openProfileSubScreen(ProfileSubScreen.DOWNLOADS) },
+                                onOpenSelfHosted = { viewModel.openProfileSubScreen(ProfileSubScreen.SELF_HOSTED) },
+                                onScanFolder = { folderPickerLauncher.launch(null) },
                                 onToggleDarkMode = viewModel::setDarkMode,
                                 onToggleSaveCopy = viewModel::setSaveCopyToLibrary,
-                                onRequestClearLibrary = { showClearLibraryDialog = true },
                                 onReplaySplash = { showReplaySplash = true },
-                                onCheckForUpdates = viewModel::checkForUpdates,
-                                onOpenUrl = { url -> openExternalUrl(context, url) }
+                                onOpenLicenses = { showLicensesDialog = true },
+                                onRequestClearLibrary = { showClearLibraryDialog = true }
                             )
                         }
                     }
                 }
             }
 
-            // Floating mini player (64dp pill) + Floating pill bottom nav bar (68dp)
+            // Floating mini player (64dp pill) + 5-tab Floating pill bottom nav bar (68dp)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -398,12 +499,23 @@ fun TewwApp(
                 NowPlayingSheet(
                     playbackState = playbackState,
                     keepScreenAwake = preferences.keepScreenAwakeInPlayer,
+                    sleepTimerSeconds = sleepTimerSeconds,
                     onClose = viewModel::closeNowPlaying,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onNext = viewModel::nextTrack,
                     onPrevious = viewModel::previousTrack,
                     onSeekTo = viewModel::seekTo,
-                    onToggleLike = viewModel::toggleLike
+                    onToggleLike = viewModel::toggleLike,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeatMode,
+                    onSelectQueueIndex = viewModel::playQueueIndex,
+                    onSelectSpeed = viewModel::setPlaybackSpeed,
+                    onSetSleepTimer = viewModel::setSleepTimer,
+                    onOpenEqualizer = {
+                        if (!openSystemEqualizer(context)) {
+                            viewModel.showToast("No system equalizer found on this device")
+                        }
+                    }
                 )
             }
 
@@ -434,7 +546,7 @@ fun TewwApp(
                 )
             }
 
-            // Animated Splash Screen on cold launch or Settings Replay preview
+            // Animated Splash Screen on cold launch or Profile Replay preview
             AnimatedVisibility(
                 visible = splashVisible,
                 enter = fadeIn(tween(180)),
@@ -452,7 +564,7 @@ fun TewwApp(
             }
         }
 
-        // Confirmation dialogs
+        // Dialogs
         songToRemove?.let { song ->
             ConfirmRemoveSongDialog(
                 song = song,
@@ -461,6 +573,17 @@ fun TewwApp(
                     songToRemove = null
                 },
                 onDismiss = { songToRemove = null }
+            )
+        }
+
+        songToEditMeta?.let { song ->
+            EditMetadataDialog(
+                song = song,
+                onSave = { title, artist, album ->
+                    viewModel.updateSongMetadata(song.id, title, artist, album)
+                    songToEditMeta = null
+                },
+                onDismiss = { songToEditMeta = null }
             )
         }
 
@@ -474,9 +597,19 @@ fun TewwApp(
                 },
                 onOpenImportTracklist = {
                     songToAddToList = null
-                    showTracklistSheet = true
+                    showCreatePlaylistDialog = true
                 },
                 onDismiss = { songToAddToList = null }
+            )
+        }
+
+        if (showCreatePlaylistDialog) {
+            CreatePlaylistDialog(
+                onCreate = { name ->
+                    viewModel.createPlaylist(name)
+                    showCreatePlaylistDialog = false
+                },
+                onDismiss = { showCreatePlaylistDialog = false }
             )
         }
 
@@ -488,6 +621,12 @@ fun TewwApp(
                     showClearLibraryDialog = false
                 },
                 onDismiss = { showClearLibraryDialog = false }
+            )
+        }
+
+        if (showLicensesDialog) {
+            OpenSourceLicensesDialog(
+                onDismiss = { showLicensesDialog = false }
             )
         }
     }
@@ -502,6 +641,18 @@ private fun checkNotificationPermission(context: Context): Boolean {
     } else {
         true
     }
+}
+
+private fun openSystemEqualizer(context: Context): Boolean {
+    val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching {
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
 }
 
 private fun readTextFromUri(context: Context, uri: Uri): String? = runCatching {

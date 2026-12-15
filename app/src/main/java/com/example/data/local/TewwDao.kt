@@ -14,6 +14,9 @@ interface TewwDao {
     @Query("SELECT * FROM songs WHERE isLiked = 1 ORDER BY createdAt DESC")
     fun observeLikedSongs(): Flow<List<SongEntity>>
 
+    @Query("SELECT * FROM songs WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT 25")
+    fun observeRecentlyPlayed(): Flow<List<SongEntity>>
+
     @Query("SELECT * FROM songs WHERE id = :id LIMIT 1")
     suspend fun getSongById(id: Long): SongEntity?
 
@@ -22,6 +25,12 @@ interface TewwDao {
 
     @Query("UPDATE songs SET isLiked = :isLiked WHERE id = :songId")
     suspend fun updateSongLiked(songId: Long, isLiked: Boolean)
+
+    @Query("UPDATE songs SET lastPlayedAt = :playedAt WHERE id = :songId")
+    suspend fun markSongPlayed(songId: Long, playedAt: Long)
+
+    @Query("UPDATE songs SET title = :title, artist = :artist, album = :album WHERE id = :songId")
+    suspend fun updateSongMetadata(songId: Long, title: String, artist: String, album: String)
 
     @Query("UPDATE songs SET isLiked = 0")
     suspend fun clearAllLikes()
@@ -58,4 +67,33 @@ interface TewwDao {
 
     @Query("DELETE FROM playlists")
     suspend fun deleteAllPlaylists()
+
+    // Download Manager records
+    @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
+    fun observeDownloads(): Flow<List<DownloadRecordEntity>>
+
+    @Query("SELECT * FROM downloads WHERE id = :id LIMIT 1")
+    suspend fun getDownloadById(id: Long): DownloadRecordEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDownload(record: DownloadRecordEntity): Long
+
+    @Query("UPDATE downloads SET downloadedBytes = :downloaded, totalBytes = :total, status = :status WHERE id = :id")
+    suspend fun updateDownloadProgress(id: Long, downloaded: Long, total: Long, status: String)
+
+    @Query("UPDATE downloads SET status = :status, errorMessage = :errorMessage, finalFilePath = :finalPath, downloadedBytes = :downloaded, totalBytes = :total WHERE id = :id")
+    suspend fun updateDownloadResult(
+        id: Long,
+        status: String,
+        errorMessage: String?,
+        finalPath: String?,
+        downloaded: Long,
+        total: Long
+    )
+
+    @Query("DELETE FROM downloads WHERE id = :id")
+    suspend fun deleteDownloadById(id: Long)
+
+    @Query("DELETE FROM downloads WHERE status IN ('COMPLETED', 'FAILED', 'CANCELED')")
+    suspend fun clearFinishedDownloads()
 }

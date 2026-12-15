@@ -10,6 +10,9 @@ object AppConfig {
     const val GITHUB_RELEASES_API_URL =
         "https://api.github.com/repos/$GITHUB_REPO/releases/latest"
 
+    const val GITHUB_RELEASES_URL =
+        "https://github.com/$GITHUB_REPO/releases"
+
     const val AUDIO_DIR_NAME = "audio"
     const val ARTWORK_DIR_NAME = "artwork"
     const val TEMP_AUDIO_DIR_NAME = "temp_audio"

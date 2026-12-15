@@ -9,6 +9,27 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class GitHubReleaseItem(
+    val tagName: String,
+    val versionName: String,
+    val title: String,
+    val changelog: String,
+    val publishedDate: String,
+    val isPrerelease: Boolean,
+    val isLatest: Boolean,
+    val isInstalled: Boolean,
+    val isNewerThanInstalled: Boolean,
+    val apkDownloadUrl: String?,
+    val apkFileName: String?,
+    val apkSizeBytes: Long,
+    val releasePageUrl: String
+)
+
+sealed interface ReleasesListResult {
+    data class Success(val releases: List<GitHubReleaseItem>) : ReleasesListResult
+    data class Error(val message: String) : ReleasesListResult
+}
+
 sealed interface UpdateCheckResult {
     data class UpdateAvailable(
         val latestVersion: String,
@@ -22,8 +43,8 @@ sealed interface UpdateCheckResult {
 }
 
 /**
- * Queries the GitHub Releases API for AppConfig.GITHUB_REPO, compares semver tags
- * against the installed versionName, and returns release notes + external release/APK link.
+ * Queries the public GitHub Releases REST API for AppConfig.GITHUB_REPO (no API keys required)
+ * to power both quick update checks and the dedicated Releases version history screen.
  */
 class GitHubUpdateChecker(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -31,86 +52,124 @@ class GitHubUpdateChecker(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 ) {
-    suspend fun checkForUpdates(currentVersionName: String): UpdateCheckResult =
+    suspend fun fetchAllReleases(currentVersionName: String): ReleasesListResult =
         withContext(Dispatchers.IO) {
+            val listUrl = "https://api.github.com/repos/${AppConfig.GITHUB_REPO}/releases?per_page=25"
+            val request = Request.Builder()
+                .url(listUrl)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "TEWW-Music-Android/$currentVersionName")
+                .build()
+
             try {
-                val json = fetchSingleRelease(AppConfig.GITHUB_RELEASES_API_URL, currentVersionName)
-                    ?: fetchFirstReleaseFromList(currentVersionName)
-                    ?: return@withContext UpdateCheckResult.Error(
-                        "No published releases found yet for ${AppConfig.GITHUB_REPO}."
-                    )
-
-                val tagName = json.optString("tag_name").trim()
-                if (tagName.isBlank()) {
-                    return@withContext UpdateCheckResult.Error("Release response had no version tag.")
-                }
-
-                val releaseTitle = json.optString("name").trim().ifBlank { tagName }
-                val notes = json.optString("body").trim()
-                    .ifBlank { "Bug fixes and performance improvements." }
-                val htmlUrl = json.optString("html_url").trim()
-
-                var apkUrl: String? = null
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val name = asset.optString("name").lowercase()
-                        val url = asset.optString("browser_download_url")
-                        if (name.endsWith(".apk") && url.startsWith("https://")) {
-                            apkUrl = url
-                            break
-                        }
+                client.newCall(request).execute().use { response ->
+                    if (response.code == 404) {
+                        return@withContext ReleasesListResult.Error(
+                            "Repository ${AppConfig.GITHUB_REPO} has no published releases yet."
+                        )
                     }
-                }
+                    if (!response.isSuccessful) {
+                        return@withContext ReleasesListResult.Error(
+                            "GitHub returned HTTP ${response.code}. Try again in a moment."
+                        )
+                    }
 
-                val normalizedLatest = tagName.removePrefix("v").removePrefix("V")
-                if (isNewerVersion(normalizedLatest, currentVersionName)) {
-                    UpdateCheckResult.UpdateAvailable(
-                        latestVersion = normalizedLatest,
-                        releaseTitle = releaseTitle,
-                        releaseNotes = notes,
-                        downloadUrl = apkUrl ?: htmlUrl
-                    )
-                } else {
-                    UpdateCheckResult.UpToDate(currentVersionName)
+                    val body = response.body?.string().orEmpty()
+                    val array = JSONArray(body)
+                    val items = mutableListOf<GitHubReleaseItem>()
+                    var latestAssigned = false
+
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        if (obj.optBoolean("draft", false)) continue
+                        val tag = obj.optString("tag_name").trim()
+                        if (tag.isBlank()) continue
+                        val normalized = tag.removePrefix("v").removePrefix("V")
+                        val isPre = obj.optBoolean("prerelease", false)
+                        val isLatest = if (!latestAssigned && !isPre) {
+                            latestAssigned = true
+                            true
+                        } else false
+
+                        var apkUrl: String? = null
+                        var apkName: String? = null
+                        var apkSize = 0L
+                        val assets = obj.optJSONArray("assets")
+                        if (assets != null) {
+                            for (a in 0 until assets.length()) {
+                                val asset = assets.optJSONObject(a) ?: continue
+                                val name = asset.optString("name").trim()
+                                val url = asset.optString("browser_download_url").trim()
+                                if (name.lowercase().endsWith(".apk") && url.startsWith("https://")) {
+                                    apkUrl = url
+                                    apkName = name
+                                    apkSize = asset.optLong("size", 0L)
+                                    break
+                                }
+                            }
+                        }
+
+                        val publishedRaw = obj.optString("published_at").trim()
+                        val publishedDate = publishedRaw.substringBefore('T').ifBlank { "Published" }
+
+                        items.add(
+                            GitHubReleaseItem(
+                                tagName = tag,
+                                versionName = normalized,
+                                title = obj.optString("name").trim().ifBlank { "TEWW Music $tag" },
+                                changelog = obj.optString("body").trim()
+                                    .ifBlank { "Performance improvements and fixes." },
+                                publishedDate = publishedDate,
+                                isPrerelease = isPre,
+                                isLatest = isLatest,
+                                isInstalled = isSameVersion(normalized, currentVersionName),
+                                isNewerThanInstalled = isNewerVersion(normalized, currentVersionName),
+                                apkDownloadUrl = apkUrl,
+                                apkFileName = apkName,
+                                apkSizeBytes = apkSize,
+                                releasePageUrl = obj.optString("html_url").trim()
+                            )
+                        )
+                    }
+
+                    if (items.isNotEmpty() && !latestAssigned) {
+                        items[0] = items[0].copy(isLatest = true)
+                    }
+                    ReleasesListResult.Success(items)
                 }
             } catch (e: Exception) {
-                UpdateCheckResult.Error(
+                ReleasesListResult.Error(
                     "Unable to reach GitHub Releases: ${e.localizedMessage ?: "Offline"}"
                 )
             }
         }
 
-    private fun fetchSingleRelease(url: String, currentVersionName: String): JSONObject? {
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "TEWW-Music-Android/$currentVersionName")
-            .build()
-        return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            val body = response.body?.string().orEmpty()
-            if (body.isBlank()) null else JSONObject(body)
-        }
-    }
-
-    private fun fetchFirstReleaseFromList(currentVersionName: String): JSONObject? {
-        val listUrl = "https://api.github.com/repos/${AppConfig.GITHUB_REPO}/releases?per_page=1"
-        val request = Request.Builder()
-            .url(listUrl)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "TEWW-Music-Android/$currentVersionName")
-            .build()
-        return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            val body = response.body?.string().orEmpty()
-            val arr = JSONArray(body)
-            if (arr.length() > 0) arr.optJSONObject(0) else null
+    suspend fun checkForUpdates(currentVersionName: String): UpdateCheckResult {
+        return when (val res = fetchAllReleases(currentVersionName)) {
+            is ReleasesListResult.Error -> UpdateCheckResult.Error(res.message)
+            is ReleasesListResult.Success -> {
+                val top = res.releases.firstOrNull { it.isLatest } ?: res.releases.firstOrNull()
+                    ?: return UpdateCheckResult.Error(
+                        "No published releases found yet for ${AppConfig.GITHUB_REPO}."
+                    )
+                if (top.isNewerThanInstalled) {
+                    UpdateCheckResult.UpdateAvailable(
+                        latestVersion = top.versionName,
+                        releaseTitle = top.title,
+                        releaseNotes = top.changelog,
+                        downloadUrl = top.apkDownloadUrl ?: top.releasePageUrl
+                    )
+                } else {
+                    UpdateCheckResult.UpToDate(currentVersionName)
+                }
+            }
         }
     }
 
     companion object {
+        fun isSameVersion(a: String, b: String): Boolean =
+            parseSemver(a) == parseSemver(b)
+
         fun isNewerVersion(latestRaw: String, currentRaw: String): Boolean {
             val latestParts = parseSemver(latestRaw)
             val currentParts = parseSemver(currentRaw)

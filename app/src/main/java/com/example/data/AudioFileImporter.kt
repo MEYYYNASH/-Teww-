@@ -64,8 +64,66 @@ class AudioFileImporter(private val context: Context) {
             durationMs = meta.durationMs,
             hue = meta.hue,
             filePath = destFile.absolutePath,
-            artworkPath = meta.artworkPath
+            artworkPath = meta.artworkPath,
+            fileSizeBytes = destFile.length(),
+            formatLabel = ext.uppercase()
         )
+    }
+
+    /**
+     * Recursively scans a user-selected SAF music folder (zero broad storage permissions)
+     * and imports all supported audio files (MP3, FLAC, WAV, AAC, OGG, M4A, OPUS).
+     */
+    suspend fun scanFolderTreeForAudioUris(treeUri: Uri): List<Uri> = withContext(Dispatchers.IO) {
+        val found = mutableListOf<Uri>()
+        val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+        val queue = ArrayDeque<String>()
+        queue.add(rootDocId)
+        val supportedExts = setOf("mp3", "flac", "wav", "aac", "ogg", "m4a", "opus")
+
+        while (queue.isNotEmpty() && found.size < 250) {
+            val currentDocId = queue.removeFirst()
+            val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri,
+                currentDocId
+            )
+            runCatching {
+                context.contentResolver.query(
+                    childrenUri,
+                    arrayOf(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+                    ),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIdx = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeIdx = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    while (cursor.moveToNext() && found.size < 250) {
+                        val docId = if (idIdx >= 0) cursor.getString(idIdx) else continue
+                        val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                        val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
+                        if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
+                            queue.add(docId)
+                        } else {
+                            val ext = name.substringAfterLast('.', "").lowercase()
+                            if (mime.startsWith("audio/") || ext in supportedExts) {
+                                found.add(
+                                    android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                                        treeUri,
+                                        docId
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        found
     }
 
     /**

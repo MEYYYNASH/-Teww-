@@ -14,18 +14,21 @@ import org.junit.Test
 class ExampleUnitTest {
 
     @Test
-    fun semverComparisonDetectsNewerVersions() {
+    fun semverComparisonDetectsNewerAndSameVersions() {
         assertTrue(GitHubUpdateChecker.isNewerVersion("1.1.0", "1.0.0"))
         assertTrue(GitHubUpdateChecker.isNewerVersion("v2.0.0", "1.9.9"))
         assertTrue(GitHubUpdateChecker.isNewerVersion("1.0.1", "1.0.0"))
         assertFalse(GitHubUpdateChecker.isNewerVersion("1.0.0", "1.0.0"))
         assertFalse(GitHubUpdateChecker.isNewerVersion("0.9.9", "1.0.0"))
+        assertTrue(GitHubUpdateChecker.isSameVersion("v2.0.0", "2.0.0"))
+        assertFalse(GitHubUpdateChecker.isSameVersion("v2.0.0", "1.2.0"))
     }
 
     @Test
     fun streamingProviderDetectionMatchesExpectedHosts() {
         assertEquals(StreamingProvider.YOUTUBE, LinkImportService.detectStreamingProvider("youtu.be"))
         assertEquals(StreamingProvider.YOUTUBE, LinkImportService.detectStreamingProvider("www.youtube.com"))
+        assertEquals(StreamingProvider.YOUTUBE_MUSIC, LinkImportService.detectStreamingProvider("music.youtube.com"))
         assertEquals(StreamingProvider.SPOTIFY, LinkImportService.detectStreamingProvider("open.spotify.com"))
         assertEquals(StreamingProvider.APPLE_MUSIC, LinkImportService.detectStreamingProvider("music.apple.com"))
         assertEquals(StreamingProvider.DEEZER, LinkImportService.detectStreamingProvider("www.deezer.com"))

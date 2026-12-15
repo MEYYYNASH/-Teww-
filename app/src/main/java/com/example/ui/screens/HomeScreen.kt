@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,12 +39,15 @@ import com.example.data.local.SongEntity
 import com.example.ui.components.CoverArtThumb
 import com.example.ui.components.EditorialActionRow
 import com.example.ui.components.EditorialPrimaryButton
+import com.example.ui.components.EditorialSecondaryButton
 import com.example.ui.components.EditorialSongRow
+import com.example.ui.components.FolderIcon
 import com.example.ui.components.LinkIcon
 import com.example.ui.components.ListIcon
 import com.example.ui.components.PauseIcon
 import com.example.ui.components.PlayIcon
 import com.example.ui.components.PlusIcon
+import com.example.ui.components.TagReleaseIcon
 import com.example.ui.components.VinylCroppedIllustration
 import com.example.ui.theme.LocalTewwColors
 import java.util.Calendar
@@ -51,23 +55,27 @@ import java.util.Calendar
 @Composable
 fun HomeScreen(
     songs: List<SongEntity>,
+    recentlyPlayed: List<SongEntity>,
     currentSong: SongEntity?,
     isPlaying: Boolean,
     isImportingFiles: Boolean,
     bottomContentPadding: Dp,
     onImportAudioClick: () -> Unit,
+    onScanFolderClick: () -> Unit,
     onPasteLinkClick: () -> Unit,
     onImportPlaylistClick: () -> Unit,
+    onOpenReleasesClick: () -> Unit,
     onJumpBackInClick: (SongEntity) -> Unit,
     onTogglePlayPause: () -> Unit,
     onPlaySong: (SongEntity) -> Unit,
     onToggleLike: (SongEntity) -> Unit,
     onRequestAddToList: (SongEntity) -> Unit,
+    onRequestEditMetadata: (SongEntity) -> Unit,
     onRequestRemoveSong: (SongEntity) -> Unit
 ) {
     val c = LocalTewwColors.current
     val greeting = remember { timeGreeting() }
-    val featuredSong = currentSong ?: songs.firstOrNull()
+    val featuredSong = currentSong ?: recentlyPlayed.firstOrNull() ?: songs.firstOrNull()
 
     LazyColumn(
         modifier = Modifier
@@ -81,19 +89,30 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Editorial header: small greeting above big Fraunces serif title
+        // Editorial header with floating animated wave emblem
         item(key = "home_header") {
-            Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                Text(
-                    text = greeting,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.muted
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "TEWW Music",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = c.text
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = greeting,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.muted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "TEWW Music",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = c.text
+                    )
+                }
+                TewwAnimatedLogoTile(
+                    size = 48.dp,
+                    floatHero = true
                 )
             }
         }
@@ -110,14 +129,13 @@ fun HomeScreen(
                         .testTag("home_empty_card")
                 ) {
                     VinylCroppedIllustration(
-                        modifier = Modifier
-                            .matchParentSize()
+                        modifier = Modifier.matchParentSize()
                     )
 
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.76f)
-                            .padding(start = 24.dp, top = 28.dp, bottom = 28.dp, end = 12.dp)
+                            .fillMaxWidth(0.78f)
+                            .padding(start = 24.dp, top = 26.dp, bottom = 26.dp, end = 12.dp)
                     ) {
                         Text(
                             text = "Your crate is empty",
@@ -126,25 +144,33 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Songs you add stay on your device.",
+                            text = "100% offline-first. Songs stay private on your device.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = c.muted
                         )
-                        Spacer(modifier = Modifier.height(22.dp))
-                        EditorialPrimaryButton(
-                            text = if (isImportingFiles) "Importing..." else "Import MP3s",
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EditorialPrimaryButton(
+                                text = if (isImportingFiles) "Importing..." else "Import Audio",
+                                enabled = !isImportingFiles,
+                                onClick = onImportAudioClick,
+                                leadingIcon = { PlusIcon(tint = c.onAccent, size = 16.dp) },
+                                modifier = Modifier.testTag("home_import_mp3_button")
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        EditorialSecondaryButton(
+                            text = "Scan Music Folder",
                             enabled = !isImportingFiles,
-                            onClick = onImportAudioClick,
-                            leadingIcon = { PlusIcon(tint = c.onAccent, size = 18.dp) },
-                            modifier = Modifier.testTag("home_import_mp3_button")
+                            onClick = onScanFolderClick,
+                            modifier = Modifier.testTag("home_scan_folder_button")
                         )
                     }
                 }
             }
 
-            // OTHER WAYS TO ADD section
             item(key = "home_other_ways_header") {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "OTHER WAYS TO ADD",
                     style = MaterialTheme.typography.labelSmall,
@@ -156,7 +182,7 @@ fun HomeScreen(
             item(key = "home_paste_link_row") {
                 EditorialActionRow(
                     title = "Paste a link",
-                    subtitle = "Direct audio URL or streaming link",
+                    subtitle = "YouTube, Spotify, or direct audio URL",
                     onClick = onPasteLinkClick,
                     leadingIcon = { LinkIcon(tint = c.accent, size = 20.dp) },
                     modifier = Modifier.testTag("home_paste_link_row")
@@ -170,6 +196,16 @@ fun HomeScreen(
                     onClick = onImportPlaylistClick,
                     leadingIcon = { ListIcon(tint = c.accent, size = 20.dp) },
                     modifier = Modifier.testTag("home_import_playlist_row")
+                )
+            }
+
+            item(key = "home_releases_shortcut_row") {
+                EditorialActionRow(
+                    title = "App Releases & Changelogs",
+                    subtitle = "Check GitHub versions & direct APK updates",
+                    onClick = onOpenReleasesClick,
+                    leadingIcon = { TagReleaseIcon(tint = c.accentSecondary, size = 20.dp) },
+                    modifier = Modifier.testTag("home_releases_row")
                 )
             }
         } else {
@@ -190,7 +226,7 @@ fun HomeScreen(
                         Text(
                             text = "JUMP BACK IN",
                             style = MaterialTheme.typography.labelSmall,
-                            color = c.muted
+                            color = c.accent
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
@@ -201,7 +237,7 @@ fun HomeScreen(
                                 artworkPath = featuredSong.artworkPath,
                                 hue = featuredSong.hue,
                                 size = 64.dp,
-                                cornerRadius = 12.dp
+                                cornerRadius = 14.dp
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -253,9 +289,59 @@ fun HomeScreen(
                 }
             }
 
+            // Recently Played horizontal shelf
+            if (recentlyPlayed.isNotEmpty()) {
+                item(key = "home_recently_played_shelf") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "RECENTLY PLAYED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.muted,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(recentlyPlayed.take(10), key = { "rp_${it.id}" }) { song ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(134.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(c.card)
+                                        .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                                        .clickable { onPlaySong(song) }
+                                        .padding(10.dp)
+                                ) {
+                                    CoverArtThumb(
+                                        artworkPath = song.artworkPath,
+                                        hue = song.hue,
+                                        size = 114.dp,
+                                        cornerRadius = 12.dp
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = song.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (currentSong?.id == song.id) c.accent else c.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = song.artist,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = c.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Recently added list
             item(key = "home_recently_added_header") {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "RECENTLY ADDED",
                     style = MaterialTheme.typography.labelSmall,
@@ -271,25 +357,35 @@ fun HomeScreen(
                     onPlay = { onPlaySong(song) },
                     onToggleLike = { onToggleLike(song) },
                     onRequestAddToList = { onRequestAddToList(song) },
+                    onRequestEditMetadata = { onRequestEditMetadata(song) },
                     onRequestRemove = { onRequestRemoveSong(song) }
                 )
             }
 
             // Quick ways to add more
             item(key = "home_populated_other_ways") {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "OTHER WAYS TO ADD",
+                    text = "ADD MORE MUSIC",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.muted,
                     modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
                 )
             }
 
+            item(key = "home_populated_scan_folder") {
+                EditorialActionRow(
+                    title = "Scan a music folder",
+                    subtitle = "Import MP3, FLAC, WAV, AAC, OGG, M4A",
+                    onClick = onScanFolderClick,
+                    leadingIcon = { FolderIcon(tint = c.accent, size = 20.dp) }
+                )
+            }
+
             item(key = "home_populated_import_mp3") {
                 EditorialActionRow(
-                    title = if (isImportingFiles) "Importing..." else "Import MP3s",
-                    subtitle = "Add audio files from this device",
+                    title = if (isImportingFiles) "Importing..." else "Import audio files",
+                    subtitle = "Pick one or more tracks from storage",
                     onClick = onImportAudioClick,
                     leadingIcon = { PlusIcon(tint = c.accent, size = 20.dp) }
                 )
@@ -298,18 +394,9 @@ fun HomeScreen(
             item(key = "home_populated_paste_link") {
                 EditorialActionRow(
                     title = "Paste a link",
-                    subtitle = "Direct audio URL or streaming link",
+                    subtitle = "YouTube, Spotify, or direct audio URL",
                     onClick = onPasteLinkClick,
                     leadingIcon = { LinkIcon(tint = c.accent, size = 20.dp) }
-                )
-            }
-
-            item(key = "home_populated_import_playlist") {
-                EditorialActionRow(
-                    title = "Import a playlist",
-                    subtitle = "Tracklist text, CSV, or M3U",
-                    onClick = onImportPlaylistClick,
-                    leadingIcon = { ListIcon(tint = c.accent, size = 20.dp) }
                 )
             }
         }

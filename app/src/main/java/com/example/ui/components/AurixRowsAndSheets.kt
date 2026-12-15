@@ -64,6 +64,7 @@ fun EditorialSongRow(
     onToggleLike: () -> Unit,
     onRequestAddToList: () -> Unit,
     onRequestRemove: () -> Unit,
+    onRequestEditMetadata: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val c = LocalTewwColors.current
@@ -77,7 +78,7 @@ fun EditorialSongRow(
                 .background(if (isCurrent) c.softTint else c.card)
                 .border(
                     width = 1.dp,
-                    color = if (isCurrent) c.accent.copy(alpha = 0.25f) else c.border,
+                    color = if (isCurrent) c.accent.copy(alpha = 0.35f) else c.border,
                     shape = RoundedCornerShape(20.dp)
                 )
                 .combinedClickable(
@@ -106,13 +107,33 @@ fun EditorialSongRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = song.artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (song.formatLabel.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.segmentedBg)
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = song.formatLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.muted
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.width(4.dp))
@@ -143,14 +164,21 @@ fun EditorialSongRow(
             containerColor = c.card
         ) {
             DropdownMenuItem(
-                text = { Text("Add to list", color = c.text) },
+                text = { Text("Edit metadata", color = c.text) },
+                onClick = {
+                    menuExpanded = false
+                    onRequestEditMetadata()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Add to playlist", color = c.text) },
                 onClick = {
                     menuExpanded = false
                     onRequestAddToList()
                 }
             )
             DropdownMenuItem(
-                text = { Text("Remove song", color = c.text) },
+                text = { Text("Remove song", color = c.coral) },
                 onClick = {
                     menuExpanded = false
                     onRequestRemove()
@@ -510,3 +538,375 @@ fun AddToListDialog(
         }
     )
 }
+
+@Composable
+fun EditMetadataDialog(
+    song: SongEntity,
+    onSave: (title: String, artist: String, album: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    var title by remember(song.id) { mutableStateOf(song.title) }
+    var artist by remember(song.id) { mutableStateOf(song.artist) }
+    var album by remember(song.id) { mutableStateOf(song.album) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Edit track metadata",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.text
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EditorialPillInput(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = "Title",
+                    modifier = Modifier.testTag("edit_meta_title")
+                )
+                EditorialPillInput(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    placeholder = "Artist",
+                    modifier = Modifier.testTag("edit_meta_artist")
+                )
+                EditorialPillInput(
+                    value = album,
+                    onValueChange = { album = it },
+                    placeholder = "Album",
+                    modifier = Modifier.testTag("edit_meta_album")
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(title, artist, album) },
+                modifier = Modifier.testTag("edit_meta_save")
+            ) {
+                Text("Save", color = c.accent, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = c.muted)
+            }
+        }
+    )
+}
+
+@Composable
+fun CreatePlaylistDialog(
+    onCreate: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    var name by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "New playlist",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.text
+            )
+        },
+        text = {
+            EditorialPillInput(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = "Playlist name",
+                modifier = Modifier.testTag("create_playlist_input")
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onCreate(name) },
+                modifier = Modifier.testTag("create_playlist_confirm")
+            ) {
+                Text("Create", color = c.accent, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = c.muted)
+            }
+        }
+    )
+}
+
+@Composable
+fun SleepTimerDialog(
+    remainingSeconds: Int?,
+    onSelectMinutes: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    val presets = listOf(10, 15, 30, 45, 60)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Sleep timer",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.text
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (remainingSeconds != null) {
+                    val mins = remainingSeconds / 60
+                    val secs = remainingSeconds % 60
+                    Text(
+                        text = "Pausing playback in ${mins}:${secs.toString().padStart(2, '0')}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.accent
+                    )
+                }
+                presets.forEach { mins ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(c.bg)
+                            .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                            .clickable {
+                                onSelectMinutes(mins)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "$mins minutes",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ChevronRightIcon(tint = c.muted, size = 16.dp)
+                    }
+                }
+                if (remainingSeconds != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(c.softTint)
+                            .clickable {
+                                onSelectMinutes(0)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Turn off timer",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.coral
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = c.muted)
+            }
+        }
+    )
+}
+
+@Composable
+fun QueueBottomSheet(
+    queue: List<SongEntity>,
+    currentIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = false, onClick = {}),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = c.card,
+            border = BorderStroke(1.dp, c.border)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(c.border)
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Up next (${queue.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.text
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(queue.size) { index ->
+                        val item = queue[index]
+                        val active = index == currentIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (active) c.softTint else c.bg)
+                                .border(
+                                    1.dp,
+                                    if (active) c.accent.copy(alpha = 0.4f) else c.border,
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    onSelectIndex(index)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CoverArtThumb(
+                                artworkPath = item.artworkPath,
+                                hue = item.hue,
+                                size = 40.dp,
+                                cornerRadius = 10.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (active) c.accent else c.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.artist,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = formatDurationMs(item.durationMs),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.muted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun OpenSourceLicensesDialog(
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    val items = listOf(
+        "AndroidX Media3 ExoPlayer & Session" to "Apache 2.0 · Offline & streaming audio engine",
+        "Jetpack Compose & Material 3" to "Apache 2.0 · Declarative Android UI",
+        "Room & SQLite" to "Apache 2.0 · Local offline music & download database",
+        "AndroidX DataStore" to "Apache 2.0 · Local theme & server preferences",
+        "OkHttp" to "Apache 2.0 · Resumable downloads, oEmbed & server HTTP",
+        "Coil" to "Apache 2.0 · Embedded & remote artwork rendering",
+        "Kotlinx Coroutines" to "Apache 2.0 · Structured concurrency",
+        "Fraunces & Inter Typefaces" to "SIL Open Font License 1.1",
+        "Internet Archive Open Audio Catalog" to "Public domain & Creative Commons discovery (no API keys)",
+        "Navidrome / Subsonic & Jellyfin APIs" to "Optional self-hosted personal music streaming"
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Open-source stack",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.text
+            )
+        },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.height(340.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    Text(
+                        text = "TEWW Music uses 100% open-source libraries, zero paid APIs, zero mandatory API keys, and zero cloud tracking.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.accent
+                    )
+                }
+                items(items.size) { idx ->
+                    val (name, desc) = items[idx]
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(c.bg)
+                            .border(1.dp, c.border, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = c.accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+

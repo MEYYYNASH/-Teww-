@@ -22,6 +22,8 @@ data class TewwExtendedColors(
     val text: Color,
     val muted: Color,
     val accent: Color,
+    val accentSecondary: Color,
+    val coral: Color,
     val onAccent: Color,
     val softTint: Color,
     val segmentedBg: Color
@@ -29,22 +31,24 @@ data class TewwExtendedColors(
 
 val LocalTewwColors = staticCompositionLocalOf {
     TewwExtendedColors(
-        isDark = false,
-        bg = LightEditorialPalette.bg,
-        card = LightEditorialPalette.card,
-        border = LightEditorialPalette.border,
-        text = LightEditorialPalette.text,
-        muted = LightEditorialPalette.muted,
-        accent = LightEditorialPalette.accent,
-        onAccent = LightEditorialPalette.onAccent,
-        softTint = LightEditorialPalette.softTint,
-        segmentedBg = LightEditorialPalette.segmentedBg
+        isDark = true,
+        bg = DarkEditorialPalette.bg,
+        card = DarkEditorialPalette.card,
+        border = DarkEditorialPalette.border,
+        text = DarkEditorialPalette.text,
+        muted = DarkEditorialPalette.muted,
+        accent = DarkEditorialPalette.accent,
+        accentSecondary = DarkEditorialPalette.accentSecondary,
+        coral = DarkEditorialPalette.coral,
+        onAccent = DarkEditorialPalette.onAccent,
+        softTint = DarkEditorialPalette.softTint,
+        segmentedBg = DarkEditorialPalette.segmentedBg
     )
 }
 
 @Composable
 fun TewwAppTheme(
-    darkMode: Boolean = false,
+    darkMode: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val target = if (darkMode) DarkEditorialPalette else LightEditorialPalette
@@ -56,6 +60,8 @@ fun TewwAppTheme(
     val text by animateColorAsState(target.text, spec, label = "text")
     val muted by animateColorAsState(target.muted, spec, label = "muted")
     val accent by animateColorAsState(target.accent, spec, label = "accent")
+    val accentSecondary by animateColorAsState(target.accentSecondary, spec, label = "accentSecondary")
+    val coral by animateColorAsState(target.coral, spec, label = "coral")
     val onAccent by animateColorAsState(target.onAccent, spec, label = "onAccent")
     val softTint by animateColorAsState(target.softTint, spec, label = "softTint")
     val segmentedBg by animateColorAsState(target.segmentedBg, spec, label = "segmentedBg")
@@ -66,8 +72,9 @@ fun TewwAppTheme(
             onPrimary = onAccent,
             primaryContainer = softTint,
             onPrimaryContainer = text,
-            secondary = muted,
+            secondary = accentSecondary,
             onSecondary = onAccent,
+            tertiary = coral,
             background = bg,
             onBackground = text,
             surface = card,
@@ -82,8 +89,9 @@ fun TewwAppTheme(
             onPrimary = onAccent,
             primaryContainer = softTint,
             onPrimaryContainer = text,
-            secondary = muted,
+            secondary = accentSecondary,
             onSecondary = onAccent,
+            tertiary = coral,
             background = bg,
             onBackground = text,
             surface = card,
@@ -102,6 +110,8 @@ fun TewwAppTheme(
         text = text,
         muted = muted,
         accent = accent,
+        accentSecondary = accentSecondary,
+        coral = coral,
         onAccent = onAccent,
         softTint = softTint,
         segmentedBg = segmentedBg

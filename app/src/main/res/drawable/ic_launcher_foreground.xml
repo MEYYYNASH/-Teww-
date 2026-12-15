@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/teww_chill_icon_1797228835731"
+        android:drawable="@drawable/teww_wave_icon_1797368870366"
         android:gravity="center" />
 </layer-list>

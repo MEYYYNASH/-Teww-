@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,12 +42,14 @@ import com.example.data.TracklistParser
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistItemEntity
 import com.example.data.local.SongEntity
+import com.example.ui.LibrarySortOrder
 import com.example.ui.LibrarySubTab
 import com.example.ui.components.ArrowUpRightIcon
 import com.example.ui.components.ChevronLeftIcon
 import com.example.ui.components.ChevronRightIcon
 import com.example.ui.components.CoverArtThumb
 import com.example.ui.components.EditorialActionRow
+import com.example.ui.components.EditorialPillInput
 import com.example.ui.components.EditorialPrimaryButton
 import com.example.ui.components.EditorialSegmentedControl
 import com.example.ui.components.EditorialSongRow
@@ -54,6 +57,8 @@ import com.example.ui.components.FolderIcon
 import com.example.ui.components.HeartIcon
 import com.example.ui.components.ListIcon
 import com.example.ui.components.PlusIcon
+import com.example.ui.components.SearchIcon
+import com.example.ui.components.TimerIcon
 import com.example.ui.components.TrashIcon
 import com.example.ui.theme.LocalTewwColors
 
@@ -61,21 +66,30 @@ import com.example.ui.theme.LocalTewwColors
 fun LibraryScreen(
     songs: List<SongEntity>,
     likedSongs: List<SongEntity>,
+    recentlyPlayed: List<SongEntity>,
     playlists: List<PlaylistEntity>,
     playlistItems: List<PlaylistItemEntity>,
     subTab: LibrarySubTab,
+    searchQuery: String,
+    sortOrder: LibrarySortOrder,
     openPlaylistId: Long?,
     currentSongId: Long?,
     bottomContentPadding: Dp,
     onSelectSubTab: (LibrarySubTab) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectSortOrder: (LibrarySortOrder) -> Unit,
     onOpenPlaylist: (Long?) -> Unit,
     onImportAudioClick: () -> Unit,
+    onScanFolderClick: () -> Unit,
+    onCreatePlaylistClick: () -> Unit,
     onOpenTracklistSheet: () -> Unit,
     onDeletePlaylist: (PlaylistEntity) -> Unit,
     onPlayFromQueue: (List<SongEntity>, SongEntity) -> Unit,
     onToggleLike: (SongEntity) -> Unit,
     onRequestAddToList: (SongEntity) -> Unit,
+    onRequestEditMetadata: (SongEntity) -> Unit,
     onRequestRemoveSong: (SongEntity) -> Unit,
+    onOpenExternalUrl: (String) -> Unit,
     onSearchYouTube: (String) -> Unit
 ) {
     val c = LocalTewwColors.current
@@ -92,7 +106,32 @@ fun LibraryScreen(
         songs.associateBy { TracklistParser.normalizeForMatch(it.title) }
     }
 
-    val songCountText = "${songs.size} ${if (songs.size == 1) "song" else "songs"} \u00B7 ${likedSongs.size} liked"
+    val filterAndSort: (List<SongEntity>) -> List<SongEntity> = { source ->
+        val q = searchQuery.trim().lowercase()
+        val filtered = if (q.isEmpty()) source else source.filter {
+            it.title.lowercase().contains(q) ||
+                it.artist.lowercase().contains(q) ||
+                it.album.lowercase().contains(q)
+        }
+        when (sortOrder) {
+            LibrarySortOrder.NEWEST -> filtered.sortedByDescending { it.createdAt }
+            LibrarySortOrder.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            LibrarySortOrder.ARTIST -> filtered.sortedBy { it.artist.lowercase() }
+            LibrarySortOrder.RECENT -> filtered.sortedByDescending { it.lastPlayedAt }
+            LibrarySortOrder.DURATION -> filtered.sortedByDescending { it.durationMs }
+        }
+    }
+
+    val displayedSongs = remember(songs, searchQuery, sortOrder) { filterAndSort(songs) }
+    val displayedLiked = remember(likedSongs, searchQuery, sortOrder) { filterAndSort(likedSongs) }
+    val displayedRecent = remember(recentlyPlayed, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) recentlyPlayed else recentlyPlayed.filter {
+            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+        }
+    }
+
+    val songCountText = "${songs.size} ${if (songs.size == 1) "song" else "songs"} \u00B7 ${likedSongs.size} favorites"
 
     LazyColumn(
         modifier = Modifier
@@ -106,7 +145,6 @@ fun LibraryScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header: "0 songs · 0 liked" above big "Library" title, with Import button at the right
         item(key = "library_header") {
             Column {
                 Row(
@@ -127,7 +165,26 @@ fun LibraryScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(c.card)
+                            .border(1.dp, c.border, CircleShape)
+                            .clickable(onClick = onScanFolderClick)
+                            .testTag("library_scan_folder_button")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Scan music folder"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FolderIcon(tint = c.accent, size = 20.dp)
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     EditorialPrimaryButton(
                         text = "Import",
@@ -137,48 +194,95 @@ fun LibraryScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 EditorialSegmentedControl(
-                    options = listOf("All songs", "Liked", "Lists"),
+                    options = listOf("All", "Favorites", "Recent", "Lists"),
                     selectedIndex = when (subTab) {
                         LibrarySubTab.ALL -> 0
                         LibrarySubTab.LIKED -> 1
-                        LibrarySubTab.LISTS -> 2
+                        LibrarySubTab.RECENT -> 2
+                        LibrarySubTab.LISTS -> 3
                     },
                     onSelect = { idx ->
                         onSelectSubTab(
                             when (idx) {
                                 0 -> LibrarySubTab.ALL
                                 1 -> LibrarySubTab.LIKED
+                                2 -> LibrarySubTab.RECENT
                                 else -> LibrarySubTab.LISTS
                             }
                         )
                     },
                     testTagPrefix = "library_segment"
                 )
+
+                if (subTab != LibrarySubTab.LISTS && songs.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    EditorialPillInput(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = "Filter songs, artists, albums...",
+                        leadingIcon = { SearchIcon(tint = c.muted, size = 18.dp) },
+                        modifier = Modifier.testTag("library_filter_input")
+                    )
+                }
+
+                if ((subTab == LibrarySubTab.ALL || subTab == LibrarySubTab.LIKED) && songs.size > 1) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(LibrarySortOrder.entries, key = { it.name }) { order ->
+                            val active = sortOrder == order
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) c.softTint else c.card)
+                                    .border(
+                                        1.dp,
+                                        if (active) c.accent else c.border,
+                                        CircleShape
+                                    )
+                                    .clickable { onSelectSortOrder(order) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = order.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (active) c.accent else c.muted
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
         when (subTab) {
             LibrarySubTab.ALL -> {
-                if (songs.isEmpty()) {
+                if (displayedSongs.isEmpty()) {
                     item(key = "library_empty_all") {
                         LibraryEmptyStateCard(
                             icon = { FolderIcon(tint = c.accent, size = 28.dp) },
-                            heading = "No songs yet",
-                            body = "Tap Import, or add a link from the Search tab.",
-                            footnote = "Imported songs play from this device and are never uploaded."
+                            heading = if (songs.isEmpty()) "No offline songs yet" else "No matching songs",
+                            body = if (songs.isEmpty()) {
+                                "Tap Import to pick audio files, tap the folder icon to scan a directory, or download from Discover."
+                            } else {
+                                "No songs matched \"$searchQuery\"."
+                            },
+                            footnote = "Supports MP3, FLAC, WAV, AAC, OGG, and M4A — 100% offline."
                         )
                     }
                 } else {
-                    items(songs, key = { it.id }) { song ->
+                    items(displayedSongs, key = { it.id }) { song ->
                         EditorialSongRow(
                             song = song,
                             isCurrent = currentSongId == song.id,
-                            onPlay = { onPlayFromQueue(songs, song) },
+                            onPlay = { onPlayFromQueue(displayedSongs, song) },
                             onToggleLike = { onToggleLike(song) },
                             onRequestAddToList = { onRequestAddToList(song) },
+                            onRequestEditMetadata = { onRequestEditMetadata(song) },
                             onRequestRemove = { onRequestRemoveSong(song) }
                         )
                     }
@@ -186,23 +290,49 @@ fun LibraryScreen(
             }
 
             LibrarySubTab.LIKED -> {
-                if (likedSongs.isEmpty()) {
+                if (displayedLiked.isEmpty()) {
                     item(key = "library_empty_liked") {
                         LibraryEmptyStateCard(
                             icon = { HeartIcon(tint = c.accent, filled = false, size = 26.dp) },
-                            heading = "No liked songs",
+                            heading = "No favorites yet",
                             body = "Tap the heart on any song to keep it close.",
-                            footnote = "Likes stay private on this device."
+                            footnote = "Favorites stay private on this device."
                         )
                     }
                 } else {
-                    items(likedSongs, key = { it.id }) { song ->
+                    items(displayedLiked, key = { it.id }) { song ->
                         EditorialSongRow(
                             song = song,
                             isCurrent = currentSongId == song.id,
-                            onPlay = { onPlayFromQueue(likedSongs, song) },
+                            onPlay = { onPlayFromQueue(displayedLiked, song) },
                             onToggleLike = { onToggleLike(song) },
                             onRequestAddToList = { onRequestAddToList(song) },
+                            onRequestEditMetadata = { onRequestEditMetadata(song) },
+                            onRequestRemove = { onRequestRemoveSong(song) }
+                        )
+                    }
+                }
+            }
+
+            LibrarySubTab.RECENT -> {
+                if (displayedRecent.isEmpty()) {
+                    item(key = "library_empty_recent") {
+                        LibraryEmptyStateCard(
+                            icon = { TimerIcon(tint = c.accent, size = 26.dp) },
+                            heading = "Nothing played yet",
+                            body = "Songs you play will appear here in chronological order.",
+                            footnote = "Listening history never leaves your device."
+                        )
+                    }
+                } else {
+                    items(displayedRecent, key = { "rec_${it.id}" }) { song ->
+                        EditorialSongRow(
+                            song = song,
+                            isCurrent = currentSongId == song.id,
+                            onPlay = { onPlayFromQueue(displayedRecent, song) },
+                            onToggleLike = { onToggleLike(song) },
+                            onRequestAddToList = { onRequestAddToList(song) },
+                            onRequestEditMetadata = { onRequestEditMetadata(song) },
                             onRequestRemove = { onRequestRemoveSong(song) }
                         )
                     }
@@ -266,7 +396,7 @@ fun LibraryScreen(
                                     .clickable { onDeletePlaylist(openPlaylist) }
                                     .semantics {
                                         role = Role.Button
-                                        contentDescription = "Delete list"
+                                        contentDescription = "Delete playlist"
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -279,9 +409,9 @@ fun LibraryScreen(
                         item(key = "playlist_detail_empty") {
                             LibraryEmptyStateCard(
                                 icon = { ListIcon(tint = c.accent, size = 26.dp) },
-                                heading = "List is empty",
+                                heading = "Playlist is empty",
                                 body = "Long-press any song in your library to add it here.",
-                                footnote = "Lists are stored locally on this device."
+                                footnote = "Playlists are stored locally in SQLite."
                             )
                         }
                     } else {
@@ -299,26 +429,42 @@ fun LibraryScreen(
                                     },
                                     onToggleLike = { onToggleLike(matchedSong) },
                                     onRequestAddToList = { onRequestAddToList(matchedSong) },
+                                    onRequestEditMetadata = { onRequestEditMetadata(matchedSong) },
                                     onRequestRemove = { onRequestRemoveSong(matchedSong) }
                                 )
                             } else {
                                 SavedReferenceRow(
                                     item = item,
-                                    onSearchYouTube = {
-                                        val q = "${item.refTitle.orEmpty()} ${item.refArtist.orEmpty()}".trim()
-                                        onSearchYouTube(q)
+                                    onOpenOriginal = {
+                                        val url = item.refSourceUrl
+                                        if (!url.isNullOrBlank()) {
+                                            onOpenExternalUrl(url)
+                                        } else {
+                                            val q = "${item.refTitle.orEmpty()} ${item.refArtist.orEmpty()}".trim()
+                                            onSearchYouTube(q)
+                                        }
                                     }
                                 )
                             }
                         }
                     }
                 } else {
+                    item(key = "lists_create_action") {
+                        EditorialActionRow(
+                            title = "Create a playlist",
+                            subtitle = "Organize your offline music & saved links",
+                            onClick = onCreatePlaylistClick,
+                            leadingIcon = { PlusIcon(tint = c.accent, size = 20.dp) },
+                            modifier = Modifier.testTag("library_create_playlist_row")
+                        )
+                    }
+
                     item(key = "lists_import_action") {
                         EditorialActionRow(
-                            title = "Import a playlist",
-                            subtitle = "Tracklist text, CSV, or M3U",
+                            title = "Import tracklist or CSV",
+                            subtitle = "Paste songs or open a CSV / M3U file",
                             onClick = onOpenTracklistSheet,
-                            leadingIcon = { ListIcon(tint = c.accent, size = 20.dp) }
+                            leadingIcon = { ListIcon(tint = c.accentSecondary, size = 20.dp) }
                         )
                     }
 
@@ -326,9 +472,9 @@ fun LibraryScreen(
                         item(key = "library_empty_lists") {
                             LibraryEmptyStateCard(
                                 icon = { ListIcon(tint = c.accent, size = 26.dp) },
-                                heading = "No lists yet",
-                                body = "Import a tracklist or paste a streaming link in Search.",
-                                footnote = "Lists stay on your device and match local MP3s automatically."
+                                heading = "No playlists yet",
+                                body = "Create a playlist, import a CSV/M3U tracklist, or save a link in Search.",
+                                footnote = "Lists stay on your device and match local audio automatically."
                             )
                         }
                     } else {
@@ -364,7 +510,7 @@ private fun LibraryEmptyStateCard(
             .clip(RoundedCornerShape(28.dp))
             .background(c.card)
             .border(1.dp, c.border, RoundedCornerShape(28.dp))
-            .padding(horizontal = 24.dp, vertical = 36.dp),
+            .padding(horizontal = 24.dp, vertical = 34.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -376,7 +522,7 @@ private fun LibraryEmptyStateCard(
         ) {
             icon()
         }
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
         Text(
             text = heading,
             style = MaterialTheme.typography.headlineMedium,
@@ -403,7 +549,7 @@ private fun LibraryEmptyStateCard(
 @Composable
 private fun SavedReferenceRow(
     item: PlaylistItemEntity,
-    onSearchYouTube: () -> Unit
+    onOpenOriginal: () -> Unit
 ) {
     val c = LocalTewwColors.current
     Row(
@@ -412,7 +558,7 @@ private fun SavedReferenceRow(
             .clip(RoundedCornerShape(20.dp))
             .background(c.card)
             .border(1.dp, c.border, RoundedCornerShape(20.dp))
-            .clickable(onClick = onSearchYouTube)
+            .clickable(onClick = onOpenOriginal)
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -450,7 +596,7 @@ private fun SavedReferenceRow(
                 .background(c.softTint),
             contentAlignment = Alignment.Center
         ) {
-            ArrowUpRightIcon(tint = c.accent, size = 18.dp, contentDescription = "Search on YouTube")
+            ArrowUpRightIcon(tint = c.accent, size = 18.dp, contentDescription = "Open original platform")
         }
     }
 }

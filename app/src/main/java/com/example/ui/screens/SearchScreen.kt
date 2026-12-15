@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,28 +35,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import com.example.data.AudioFileImporter
+import com.example.data.local.PlaylistEntity
 import com.example.data.local.SongEntity
 import com.example.network.OpenMusicTrack
+import com.example.network.OpenSearchMode
+import com.example.network.ResolvedLinkPreview
 import com.example.ui.DiscoverSearchUiState
 import com.example.ui.LinkImportUiState
 import com.example.ui.SearchSubTab
 import com.example.ui.components.ArrowUpRightIcon
 import com.example.ui.components.ChevronDownIcon
 import com.example.ui.components.ChevronUpIcon
+import com.example.ui.components.CoverArtThumb
 import com.example.ui.components.DownloadIcon
 import com.example.ui.components.EditorialActionRow
 import com.example.ui.components.EditorialPillInput
@@ -70,45 +67,49 @@ import com.example.ui.components.LinkIcon
 import com.example.ui.components.ListIcon
 import com.example.ui.components.SearchIcon
 import com.example.ui.theme.LocalTewwColors
-import com.example.ui.theme.coverGradientForHue
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     subTab: SearchSubTab,
-    searchQuery: String,
-    discoverState: DiscoverSearchUiState,
+    searchState: DiscoverSearchUiState,
     songs: List<SongEntity>,
+    playlists: List<PlaylistEntity>,
     currentSongId: Long?,
     linkState: LinkImportUiState,
     saveCopyToLibrary: Boolean,
     bottomContentPadding: Dp,
     onSelectSubTab: (SearchSubTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onDiscoverQueryChange: (String) -> Unit,
-    onSubmitDiscoverSearch: (String?) -> Unit,
-    onDownloadAndPlayOpenTrack: (OpenMusicTrack) -> Unit,
-    onSearchYouTube: (String) -> Unit,
+    onSelectSearchMode: (OpenSearchMode) -> Unit,
+    onSubmitSearch: (String?) -> Unit,
+    onDownloadOpenTrack: (OpenMusicTrack) -> Unit,
     onPlaySong: (SongEntity) -> Unit,
     onToggleLike: (SongEntity) -> Unit,
     onRequestAddToList: (SongEntity) -> Unit,
+    onRequestEditMetadata: (SongEntity) -> Unit,
     onRequestRemoveSong: (SongEntity) -> Unit,
     onLinkUrlChange: (String) -> Unit,
     onSaveCopyChange: (Boolean) -> Unit,
-    onSubmitLink: () -> Unit,
+    onInspectLink: () -> Unit,
+    onSaveLinkPreview: (ResolvedLinkPreview, PlaylistEntity?) -> Unit,
+    onDownloadDirectLink: (ResolvedLinkPreview) -> Unit,
+    onOpenExternalUrl: (String) -> Unit,
     onOpenTracklistSheet: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val c = LocalTewwColors.current
     val clipboard = LocalClipboardManager.current
     var howItWorksExpanded by rememberSaveable { mutableStateOf(false) }
+    var showPlaylistPickerForLink by remember { mutableStateOf(false) }
 
-    val activeQuery = if (subTab == SearchSubTab.DISCOVER) discoverState.query else searchQuery
-    val matchingLocalSongs = remember(activeQuery, songs) {
-        val q = activeQuery.trim().lowercase()
+    val matchingLocalSongs = remember(searchState.query, songs) {
+        val q = searchState.query.trim().lowercase()
         if (q.isEmpty()) emptyList()
         else songs.filter {
-            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+            it.title.lowercase().contains(q) ||
+                it.artist.lowercase().contains(q) ||
+                it.album.lowercase().contains(q)
         }
     }
 
@@ -133,26 +134,16 @@ fun SearchScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Search open music to download and play, or paste a link.",
+                    text = "Search local & open-source music, or inspect any streaming or audio link.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = c.muted
                 )
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 EditorialSegmentedControl(
-                    options = listOf("Music", "Link", "YouTube"),
-                    selectedIndex = when (subTab) {
-                        SearchSubTab.DISCOVER -> 0
-                        SearchSubTab.LINK -> 1
-                        SearchSubTab.YOUTUBE -> 2
-                    },
+                    options = listOf("Search Music", "Link Import"),
+                    selectedIndex = if (subTab == SearchSubTab.DISCOVER) 0 else 1,
                     onSelect = { idx ->
-                        onSelectSubTab(
-                            when (idx) {
-                                0 -> SearchSubTab.DISCOVER
-                                1 -> SearchSubTab.LINK
-                                else -> SearchSubTab.YOUTUBE
-                            }
-                        )
+                        onSelectSubTab(if (idx == 0) SearchSubTab.DISCOVER else SearchSubTab.LINK)
                     },
                     testTagPrefix = "search_segment"
                 )
@@ -161,7 +152,7 @@ fun SearchScreen(
 
         when (subTab) {
             SearchSubTab.DISCOVER -> {
-                item(key = "discover_search_card") {
+                item(key = "search_music_card") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -170,93 +161,133 @@ fun SearchScreen(
                             .border(1.dp, c.border, RoundedCornerShape(28.dp))
                             .padding(20.dp)
                     ) {
-                        Text(
-                            text = "Search open music",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = c.text
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Free Creative Commons & public-domain audio from Internet Archive. Tap any track to download and play in-app.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.muted
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             EditorialPillInput(
-                                value = discoverState.query,
-                                onValueChange = onDiscoverQueryChange,
-                                placeholder = "Lo-fi, jazz, acoustic, classical...",
+                                value = searchState.query,
+                                onValueChange = onSearchQueryChange,
+                                placeholder = "Songs, artists, albums...",
                                 leadingIcon = { SearchIcon(tint = c.muted, size = 18.dp) },
                                 imeAction = ImeAction.Search,
-                                onImeAction = { onSubmitDiscoverSearch(null) },
+                                onImeAction = { onSubmitSearch(null) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("discover_search_input")
                             )
                             EditorialPrimaryButton(
-                                text = if (discoverState.isSearching) "..." else "Go",
-                                enabled = !discoverState.isSearching && discoverState.query.isNotBlank(),
-                                onClick = { onSubmitDiscoverSearch(null) },
+                                text = if (searchState.isSearching) "..." else "Go",
+                                enabled = !searchState.isSearching && searchState.query.isNotBlank(),
+                                onClick = { onSubmitSearch(null) },
                                 modifier = Modifier.testTag("discover_search_button")
                             )
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        val quickGenres = listOf("Lo-fi Beats", "Chill Jazz", "Acoustic Guitar", "Piano")
+                        // Search Mode selector: Songs | Artists | Albums
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OpenSearchMode.entries.forEach { mode ->
+                                val active = searchState.mode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (active) c.accent else c.bg)
+                                        .border(
+                                            1.dp,
+                                            if (active) c.accent else c.border,
+                                            CircleShape
+                                        )
+                                        .clickable { onSelectSearchMode(mode) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        .testTag("search_mode_${mode.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = if (active) c.onAccent else c.muted
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val quickTerms = listOf("Lo-Fi Beats", "Chill Jazz", "Acoustic", "Ambient", "Piano")
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            quickGenres.forEach { term ->
-                                val active = discoverState.query.equals(term, ignoreCase = true)
+                            quickTerms.forEach { term ->
+                                val active = searchState.query.equals(term, ignoreCase = true)
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .background(if (active) c.softTint else c.bg)
                                         .border(
-                                            width = 1.dp,
-                                            color = if (active) c.accent else c.border,
-                                            shape = CircleShape
+                                            1.dp,
+                                            if (active) c.accent else c.border,
+                                            CircleShape
                                         )
-                                        .clickable { onSubmitDiscoverSearch(term) }
-                                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                                        .clickable { onSubmitSearch(term) }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
                                 ) {
                                     Text(
                                         text = term,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
-                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = if (active) c.accent else c.text
                                     )
                                 }
                             }
                         }
 
-                        discoverState.errorMessage?.let { err ->
+                        searchState.errorMessage?.let { err ->
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = err,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = c.text
+                                color = c.coral
                             )
                         }
                     }
                 }
 
-                if (discoverState.isSearching) {
-                    item(key = "discover_loading") {
+                if (matchingLocalSongs.isNotEmpty()) {
+                    item(key = "search_local_header") {
+                        Text(
+                            text = "IN YOUR OFFLINE LIBRARY (${matchingLocalSongs.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.accent,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    }
+                    items(matchingLocalSongs, key = { "loc_${it.id}" }) { song ->
+                        EditorialSongRow(
+                            song = song,
+                            isCurrent = currentSongId == song.id,
+                            onPlay = { onPlaySong(song) },
+                            onToggleLike = { onToggleLike(song) },
+                            onRequestAddToList = { onRequestAddToList(song) },
+                            onRequestEditMetadata = { onRequestEditMetadata(song) },
+                            onRequestRemove = { onRequestRemoveSong(song) }
+                        )
+                    }
+                }
+
+                if (searchState.isSearching) {
+                    item(key = "search_loading") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 24.dp),
+                                .padding(vertical = 22.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -267,35 +298,31 @@ fun SearchScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Searching open audio catalog...",
+                                text = "Searching open catalog (${searchState.mode.label})...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = c.muted
                             )
                         }
                     }
-                } else if (discoverState.results.isNotEmpty()) {
-                    item(key = "discover_results_header") {
+                } else if (searchState.results.isNotEmpty()) {
+                    item(key = "search_open_results_header") {
                         Text(
-                            text = "RESULTS (${discoverState.results.size})",
+                            text = "OPEN CATALOG · ${searchState.mode.label.uppercase()} (${searchState.results.size})",
                             style = MaterialTheme.typography.labelSmall,
                             color = c.muted,
                             modifier = Modifier.padding(start = 4.dp)
                         )
                     }
-
-                    items(discoverState.results, key = { it.identifier }) { track ->
-                        val isDownloading = discoverState.downloadingId == track.identifier
-                        val anyDownloading = discoverState.downloadingId != null
-                        OpenTrackResultRow(
+                    items(searchState.results, key = { "sr_${it.identifier}" }) { track ->
+                        DiscoverTrackListRow(
                             track = track,
-                            isDownloading = isDownloading,
-                            downloadProgress = if (isDownloading) discoverState.downloadProgress else 0f,
-                            enabled = !anyDownloading,
-                            onDownloadAndPlay = { onDownloadAndPlayOpenTrack(track) }
+                            isResolving = searchState.resolvingTrackId == track.identifier,
+                            onDownload = { onDownloadOpenTrack(track) },
+                            modifier = Modifier.testTag("open_track_${track.identifier}")
                         )
                     }
-                } else if (discoverState.hasSearched && discoverState.errorMessage == null) {
-                    item(key = "discover_empty_results") {
+                } else if (searchState.hasSearched && searchState.errorMessage == null) {
+                    item(key = "search_empty_results") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -305,33 +332,11 @@ fun SearchScreen(
                                 .padding(20.dp)
                         ) {
                             Text(
-                                text = "No open MP3 tracks matched \"${discoverState.query}\". Try another keyword or paste a direct audio link.",
+                                text = "No open-catalog matches for \"${searchState.query}\". Try another search term or switch to Link Import.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = c.muted
                             )
                         }
-                    }
-                }
-
-                if (matchingLocalSongs.isNotEmpty()) {
-                    item(key = "discover_local_header") {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "IN YOUR LIBRARY",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.muted,
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
-                    }
-                    items(matchingLocalSongs, key = { "local_${it.id}" }) { song ->
-                        EditorialSongRow(
-                            song = song,
-                            isCurrent = currentSongId == song.id,
-                            onPlay = { onPlaySong(song) },
-                            onToggleLike = { onToggleLike(song) },
-                            onRequestAddToList = { onRequestAddToList(song) },
-                            onRequestRemove = { onRequestRemoveSong(song) }
-                        )
                     }
                 }
             }
@@ -347,19 +352,25 @@ fun SearchScreen(
                             .padding(20.dp)
                     ) {
                         Text(
-                            text = "Paste a link",
+                            text = "Universal Link Import",
                             style = MaterialTheme.typography.titleMedium,
                             color = c.text
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Detect platform, extract permitted title & artwork, save to playlists, or download authorized audio files.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         EditorialPillInput(
                             value = linkState.urlInput,
                             onValueChange = onLinkUrlChange,
-                            placeholder = "https://...",
+                            placeholder = "Paste YouTube, Spotify, or audio URL...",
                             leadingIcon = { LinkIcon(tint = c.muted, size = 18.dp) },
                             imeAction = ImeAction.Go,
-                            onImeAction = onSubmitLink,
+                            onImeAction = onInspectLink,
                             modifier = Modifier.testTag("link_url_input")
                         )
 
@@ -385,25 +396,12 @@ fun SearchScreen(
                                     .testTag("link_paste_button")
                             )
                             EditorialPrimaryButton(
-                                text = if (linkState.isImporting) "Importing..." else "Import",
-                                enabled = !linkState.isImporting && linkState.urlInput.isNotBlank(),
-                                onClick = onSubmitLink,
+                                text = if (linkState.isInspecting) "Inspecting..." else "Inspect",
+                                enabled = !linkState.isInspecting && linkState.urlInput.isNotBlank(),
+                                onClick = onInspectLink,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("link_import_button")
-                            )
-                        }
-
-                        if (linkState.isImporting) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            LinearProgressIndicator(
-                                progress = { linkState.progress.coerceIn(0.05f, 1f) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(CircleShape),
-                                color = c.accent,
-                                trackColor = c.segmentedBg
                             )
                         }
 
@@ -412,7 +410,7 @@ fun SearchScreen(
                             Text(
                                 text = err,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = c.text
+                                color = c.coral
                             )
                         }
 
@@ -425,30 +423,7 @@ fun SearchScreen(
                             )
                         }
 
-                        linkState.lastStreamingReference?.let { ref ->
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(c.softTint)
-                                    .clickable { onSearchYouTube("${ref.title} ${ref.artist}".trim()) }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Search \"${ref.title}\" on YouTube",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = c.accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                ArrowUpRightIcon(tint = c.accent, size = 16.dp)
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
                         HorizontalDivider(color = c.border, thickness = 1.dp)
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -458,13 +433,12 @@ fun SearchScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Save a copy",
+                                    text = "Save downloaded copy",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = c.text
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Keep downloaded audio in your device library.",
+                                    text = "Keep direct audio downloads in offline library.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.muted
                                 )
@@ -479,8 +453,178 @@ fun SearchScreen(
                     }
                 }
 
+                // Inspected Link Preview Card
+                linkState.preview?.let { preview ->
+                    item(key = "link_preview_card") {
+                        val hue = remember(preview.title, preview.artist) {
+                            AudioFileImporter.deterministicHue("${preview.title}::${preview.artist}")
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(c.card)
+                                .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(26.dp))
+                                .padding(18.dp)
+                                .testTag("link_preview_card")
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(c.softTint)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = preview.provider.displayName,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.accent
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(c.segmentedBg)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = preview.contentType.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = c.muted
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CoverArtThumb(
+                                    artworkPath = preview.artworkUrl,
+                                    hue = hue,
+                                    size = 64.dp,
+                                    cornerRadius = 14.dp
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = preview.title,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = c.text,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = preview.artist,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = c.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            if (preview.isDirectDownloadable) {
+                                EditorialPrimaryButton(
+                                    text = "Download ${preview.formatLabel} to Library",
+                                    onClick = { onDownloadDirectLink(preview) },
+                                    leadingIcon = { DownloadIcon(tint = c.onAccent, size = 18.dp) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("link_download_direct_button")
+                                )
+                            } else {
+                                Text(
+                                    text = "Platform audio stays protected — save this track reference to your playlists or open it on ${preview.provider.displayName}.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.muted
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    EditorialPrimaryButton(
+                                        text = "Save Track",
+                                        onClick = { onSaveLinkPreview(preview, null) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("link_save_reference_button")
+                                    )
+                                    EditorialSecondaryButton(
+                                        text = "Open App",
+                                        onClick = { onOpenExternalUrl(preview.sourceUrl) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (playlists.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(CircleShape)
+                                            .background(c.bg)
+                                            .border(1.dp, c.border, CircleShape)
+                                            .clickable { showPlaylistPickerForLink = !showPlaylistPickerForLink }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Add to a specific playlist",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = c.text,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (showPlaylistPickerForLink) {
+                                            ChevronUpIcon(tint = c.muted, size = 16.dp)
+                                        } else {
+                                            ChevronDownIcon(tint = c.muted, size = 16.dp)
+                                        }
+                                    }
+                                    AnimatedVisibility(visible = showPlaylistPickerForLink) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            playlists.forEach { pl ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(c.segmentedBg)
+                                                        .clickable {
+                                                            onSaveLinkPreview(preview, pl)
+                                                            showPlaylistPickerForLink = false
+                                                        }
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = pl.name,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                        color = c.text,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    ArrowUpRightIcon(tint = c.accent, size = 15.dp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item(key = "link_source_chips") {
-                    val sources = listOf("Spotify", "YouTube", "Apple Music", "Deezer", "SoundCloud")
+                    val sources = listOf(
+                        "YouTube", "YouTube Music", "Spotify", "Apple Music", "Deezer", "SoundCloud", "Direct Audio"
+                    )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -493,13 +637,13 @@ fun SearchScreen(
                                     .background(c.card)
                                     .border(1.dp, c.border, CircleShape)
                                     .clickable {
-                                        onShowToast("Paste a $source link above to save its track to Lists")
+                                        onShowToast("Paste any $source link above and tap Inspect")
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                                    .padding(horizontal = 13.dp, vertical = 8.dp)
                             ) {
                                 Text(
                                     text = source,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = c.muted
                                 )
                             }
@@ -533,7 +677,7 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "How link import works",
+                                text = "How universal link import works",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = c.text,
                                 modifier = Modifier.weight(1f)
@@ -548,7 +692,7 @@ fun SearchScreen(
                             Column {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "Direct audio links (.mp3, .m4a, .wav, .flac, .ogg) download straight to this device so you can play them offline. Streaming links from Spotify, YouTube, Apple Music, Deezer, or SoundCloud save the track title and artist to your Lists without extracting audio.",
+                                    text = "Authorized direct audio URLs (.mp3, .flac, .wav, .aac, .ogg, .m4a) download into your offline library via the Download Manager. Links from YouTube, YouTube Music, Spotify, Apple Music, Deezer, or SoundCloud inspect public metadata, let you save tracks to playlists, and open the original app without bypassing DRM.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.muted
                                 )
@@ -557,196 +701,6 @@ fun SearchScreen(
                     }
                 }
             }
-
-            SearchSubTab.YOUTUBE -> {
-                item(key = "youtube_search_input") {
-                    EditorialPillInput(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        placeholder = "Search songs or artists",
-                        leadingIcon = { SearchIcon(tint = c.muted, size = 18.dp) },
-                        imeAction = ImeAction.Search,
-                        onImeAction = {
-                            if (searchQuery.isNotBlank()) onSearchYouTube(searchQuery.trim())
-                        },
-                        modifier = Modifier.testTag("youtube_search_input")
-                    )
-                }
-
-                item(key = "youtube_quick_chips") {
-                    val quickChips = listOf("VannDa", "Suly Pheng", "Chill Mix")
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        quickChips.forEach { chip ->
-                            val active = searchQuery.equals(chip, ignoreCase = true)
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (active) c.softTint else c.card)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (active) c.accent else c.border,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { onSearchQueryChange(chip) }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                                    .testTag("quick_chip_${chip.lowercase().replace(' ', '_')}")
-                            ) {
-                                Text(
-                                    text = chip,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
-                                    ),
-                                    color = if (active) c.accent else c.text
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "youtube_result_row") {
-                    val trimmed = searchQuery.trim()
-                    val rowLabel = if (trimmed.isNotEmpty()) {
-                        "Search \"$trimmed\" on YouTube"
-                    } else {
-                        "Search on YouTube"
-                    }
-                    EditorialActionRow(
-                        title = rowLabel,
-                        subtitle = "Opens in YouTube or your browser",
-                        onClick = { onSearchYouTube(trimmed) },
-                        leadingIcon = { SearchIcon(tint = c.accent, size = 20.dp) },
-                        trailing = { ArrowUpRightIcon(tint = c.muted, size = 20.dp) },
-                        modifier = Modifier.testTag("youtube_search_result_row")
-                    )
-                }
-
-                if (matchingLocalSongs.isNotEmpty()) {
-                    item(key = "local_search_header") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "IN YOUR LIBRARY",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.muted,
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
-                    }
-
-                    items(matchingLocalSongs, key = { it.id }) { song ->
-                        EditorialSongRow(
-                            song = song,
-                            isCurrent = currentSongId == song.id,
-                            onPlay = { onPlaySong(song) },
-                            onToggleLike = { onToggleLike(song) },
-                            onRequestAddToList = { onRequestAddToList(song) },
-                            onRequestRemove = { onRequestRemoveSong(song) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OpenTrackResultRow(
-    track: OpenMusicTrack,
-    isDownloading: Boolean,
-    downloadProgress: Float,
-    enabled: Boolean,
-    onDownloadAndPlay: () -> Unit
-) {
-    val c = LocalTewwColors.current
-    val gradient = remember(track.hue, c.isDark) { coverGradientForHue(track.hue, c.isDark) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(c.card)
-            .border(1.dp, c.border, RoundedCornerShape(20.dp))
-            .clickable(enabled = enabled, onClick = onDownloadAndPlay)
-            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
-            .testTag("open_track_${track.identifier}")
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.linearGradient(gradient))
-            ) {
-                AsyncImage(
-                    model = track.artworkUrl,
-                    contentDescription = "Track cover artwork",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (isDownloading) c.softTint else c.accent)
-                    .clickable(enabled = enabled, onClick = onDownloadAndPlay)
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = "Download and play ${track.title}"
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (isDownloading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = c.accent,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    DownloadIcon(tint = c.onAccent, size = 20.dp)
-                }
-            }
-        }
-
-        if (isDownloading) {
-            Spacer(modifier = Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { downloadProgress.coerceIn(0.05f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(CircleShape),
-                color = c.accent,
-                trackColor = c.segmentedBg
-            )
         }
     }
 }

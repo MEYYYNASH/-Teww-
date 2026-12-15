@@ -1,0 +1,436 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.data.SelfHostedServerType
+import com.example.data.UserPreferences
+import com.example.ui.ReleasesUiState
+import com.example.ui.components.ChevronRightIcon
+import com.example.ui.components.DownloadIcon
+import com.example.ui.components.EditorialActionRow
+import com.example.ui.components.EditorialSwitch
+import com.example.ui.components.FolderIcon
+import com.example.ui.components.ServerIcon
+import com.example.ui.components.TagReleaseIcon
+import com.example.ui.components.formatBytesReadable
+import com.example.ui.theme.LocalTewwColors
+
+@Composable
+fun ProfileScreen(
+    preferences: UserPreferences,
+    trackCount: Int,
+    likedCount: Int,
+    activeDownloadCount: Int,
+    storageBytes: Long,
+    releasesState: ReleasesUiState,
+    bottomContentPadding: Dp,
+    onOpenReleases: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenSelfHosted: () -> Unit,
+    onScanFolder: () -> Unit,
+    onToggleDarkMode: (Boolean) -> Unit,
+    onToggleSaveCopy: (Boolean) -> Unit,
+    onReplaySplash: () -> Unit,
+    onOpenLicenses: () -> Unit,
+    onRequestClearLibrary: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    val hasNewRelease = releasesState.releases.any { it.isNewerThanInstalled }
+    val latestTag = releasesState.releases.firstOrNull { it.isLatest }?.tagName
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("profile_screen"),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 20.dp,
+            bottom = bottomContentPadding
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item(key = "profile_header") {
+            Column {
+                Text(
+                    text = "OPEN-SOURCE EDITION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.accent
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Profile",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = c.text
+                )
+            }
+        }
+
+        // Brand hero + device library summary
+        item(key = "profile_brand_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(c.card)
+                    .border(1.dp, c.border, RoundedCornerShape(28.dp))
+                    .padding(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TewwAnimatedLogoTile(
+                        size = 62.dp,
+                        floatHero = true
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "TEWW Music",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = c.text
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} \u00B7 Offline-first & Open Source",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ProfileStatBox(
+                        value = trackCount.toString(),
+                        label = "Songs",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileStatBox(
+                        value = likedCount.toString(),
+                        label = "Favorites",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileStatBox(
+                        value = formatBytesReadable(storageBytes),
+                        label = "Storage",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        item(key = "profile_tools_header") {
+            Text(
+                text = "HUB & TOOLS",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+
+        // Dedicated Releases Screen Entry
+        item(key = "profile_releases_row") {
+            EditorialActionRow(
+                title = "Releases & Updates",
+                subtitle = if (hasNewRelease && latestTag != null) {
+                    "New version $latestTag ready to download"
+                } else {
+                    "Version history, changelogs & direct APK links"
+                },
+                onClick = onOpenReleases,
+                leadingIcon = { TagReleaseIcon(tint = c.accent, size = 20.dp) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (hasNewRelease) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(c.accent)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "NEW",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.onAccent
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        ChevronRightIcon(tint = c.muted, size = 18.dp)
+                    }
+                },
+                modifier = Modifier.testTag("profile_open_releases_row")
+            )
+        }
+
+        // Download Manager Screen Entry
+        item(key = "profile_downloads_row") {
+            EditorialActionRow(
+                title = "Download Manager",
+                subtitle = if (activeDownloadCount > 0) {
+                    "$activeDownloadCount active · Pause, resume & history"
+                } else {
+                    "Manage offline audio downloads & storage"
+                },
+                onClick = onOpenDownloads,
+                leadingIcon = { DownloadIcon(tint = c.accentSecondary, size = 20.dp) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (activeDownloadCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(c.softTint)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = activeDownloadCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.accent
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        ChevronRightIcon(tint = c.muted, size = 18.dp)
+                    }
+                },
+                modifier = Modifier.testTag("profile_open_downloads_row")
+            )
+        }
+
+        // Self-Hosted Music Server Entry
+        item(key = "profile_self_hosted_row") {
+            val serverDesc = when {
+                preferences.serverType == SelfHostedServerType.SUBSONIC && preferences.serverUrl.isNotBlank() ->
+                    "Navidrome / Subsonic connected"
+                preferences.serverType == SelfHostedServerType.JELLYFIN && preferences.serverUrl.isNotBlank() ->
+                    "Jellyfin server connected"
+                else -> "Optional Navidrome, Subsonic, or Jellyfin"
+            }
+            EditorialActionRow(
+                title = "Self-Hosted Server",
+                subtitle = serverDesc,
+                onClick = onOpenSelfHosted,
+                leadingIcon = { ServerIcon(tint = c.accent, size = 20.dp) },
+                modifier = Modifier.testTag("profile_open_server_row")
+            )
+        }
+
+        // Scan Device Music Folder
+        item(key = "profile_scan_folder_row") {
+            EditorialActionRow(
+                title = "Scan Music Folder",
+                subtitle = "Import MP3, FLAC, WAV, AAC, OGG, M4A offline",
+                onClick = onScanFolder,
+                leadingIcon = { FolderIcon(tint = c.accentSecondary, size = 20.dp) },
+                modifier = Modifier.testTag("profile_scan_folder_row")
+            )
+        }
+
+        item(key = "profile_prefs_header") {
+            Text(
+                text = "PREFERENCES",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+
+        item(key = "profile_prefs_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(c.card)
+                    .border(1.dp, c.border, RoundedCornerShape(28.dp))
+            ) {
+                ProfileToggleRow(
+                    title = "AMOLED Dark Theme",
+                    subtitle = "Deep obsidian canvas with purple & electric-blue accents",
+                    checked = preferences.darkMode,
+                    onCheckedChange = onToggleDarkMode,
+                    switchTag = "settings_dark_mode_switch"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ProfileToggleRow(
+                    title = "Save downloaded audio",
+                    subtitle = "Automatically add direct downloads to offline library",
+                    checked = preferences.saveCopyToLibrary,
+                    onCheckedChange = onToggleSaveCopy,
+                    switchTag = "settings_save_copy_switch"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ProfileSimpleRow(
+                    title = "Preview animated splash",
+                    subtitle = "Replay the TEWW wave animation",
+                    onClick = onReplaySplash,
+                    tag = "settings_replay_splash_row"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ProfileSimpleRow(
+                    title = "Open-source stack & licenses",
+                    subtitle = "Zero paid APIs, zero mandatory API keys, zero tracking",
+                    onClick = onOpenLicenses,
+                    tag = "settings_licenses_row"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ProfileSimpleRow(
+                    title = "Clear local library",
+                    subtitle = "Remove all imported songs and local playlists",
+                    onClick = onRequestClearLibrary,
+                    tag = "settings_clear_library_row",
+                    isDestructive = true
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStatBox(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTewwColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(c.bg)
+            .border(1.dp, c.border, RoundedCornerShape(16.dp))
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = c.text,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = c.muted,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ProfileToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    switchTag: String
+) {
+    val c = LocalTewwColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = c.text
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.muted
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        EditorialSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(switchTag)
+        )
+    }
+}
+
+@Composable
+private fun ProfileSimpleRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    tag: String,
+    isDestructive: Boolean = false
+) {
+    val c = LocalTewwColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isDestructive) c.coral else c.text
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.muted
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        ChevronRightIcon(tint = c.muted, size = 18.dp)
+    }
+}

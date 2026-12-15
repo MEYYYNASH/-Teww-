@@ -32,13 +32,15 @@ data class PlaybackUiState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val playbackSpeed: Float = 1.0f,
     val isBuffering: Boolean = false,
     val errorMessage: String? = null
 )
 
 class PlayerController(
     private val context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onTrackStarted: (Long) -> Unit = {}
 ) {
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -77,6 +79,10 @@ class PlayerController(
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             _state.update { it.copy(repeatMode = repeatMode) }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+            _state.update { it.copy(playbackSpeed = playbackParameters.speed) }
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -119,19 +125,40 @@ class PlayerController(
         if (ctrl == null) {
             pendingQueue = songs to safeIndex
             connect()
+            val selected = songs[safeIndex]
             _state.update {
                 it.copy(
                     queue = songs,
                     currentIndex = safeIndex,
-                    currentSong = songs[safeIndex],
-                    durationMs = songs[safeIndex].durationMs,
+                    currentSong = selected,
+                    durationMs = selected.durationMs,
                     positionMs = 0L,
                     errorMessage = null
                 )
             }
+            if (selected.id > 0L) onTrackStarted(selected.id)
             return
         }
         playQueueInternal(ctrl, songs, safeIndex)
+    }
+
+    fun playQueueIndex(index: Int) {
+        val ctrl = controller ?: return
+        if (index !in activeQueue.indices) return
+        ctrl.seekTo(index, 0L)
+        ctrl.play()
+        val selected = activeQueue[index]
+        _state.update {
+            it.copy(
+                currentIndex = index,
+                currentSong = selected,
+                durationMs = selected.durationMs,
+                positionMs = 0L,
+                errorMessage = null
+            )
+        }
+        if (selected.id > 0L) onTrackStarted(selected.id)
+        startProgressLoop()
     }
 
     private fun playQueueInternal(ctrl: MediaController, songs: List<SongEntity>, startIndex: Int) {
@@ -139,16 +166,18 @@ class PlayerController(
         ctrl.setMediaItems(mediaItems, startIndex, 0L)
         ctrl.prepare()
         ctrl.play()
+        val selected = songs[startIndex]
         _state.update {
             it.copy(
                 queue = songs,
                 currentIndex = startIndex,
-                currentSong = songs[startIndex],
-                durationMs = songs[startIndex].durationMs,
+                currentSong = selected,
+                durationMs = selected.durationMs,
                 positionMs = 0L,
                 errorMessage = null
             )
         }
+        if (selected.id > 0L) onTrackStarted(selected.id)
         startProgressLoop()
     }
 
@@ -162,6 +191,10 @@ class PlayerController(
             }
             ctrl.play()
         }
+    }
+
+    fun pause() {
+        controller?.pause()
     }
 
     fun next() {
@@ -208,15 +241,25 @@ class PlayerController(
         }
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        controller?.setPlaybackSpeed(clamped)
+        _state.update { it.copy(playbackSpeed = clamped) }
+    }
+
     fun refreshSongMetadata(updatedSongs: List<SongEntity>) {
         if (activeQueue.isEmpty()) return
         val map = updatedSongs.associateBy { it.id }
         val refreshedQueue = activeQueue.mapNotNull { existing ->
-            if (existing.id == -1L) existing else map[existing.id]
+            if (existing.id <= 0L) existing else map[existing.id]
         }
         activeQueue = refreshedQueue
         val currentId = _state.value.currentSong?.id
-        val updatedCurrent = if (currentId == -1L) _state.value.currentSong else map[currentId]
+        val updatedCurrent = if (currentId == null || currentId <= 0L) {
+            _state.value.currentSong
+        } else {
+            map[currentId]
+        }
         _state.update {
             it.copy(
                 queue = refreshedQueue,
@@ -267,6 +310,7 @@ class PlayerController(
                 isPlaying = ctrl.isPlaying,
                 shuffleEnabled = ctrl.shuffleModeEnabled,
                 repeatMode = ctrl.repeatMode,
+                playbackSpeed = ctrl.playbackParameters.speed,
                 positionMs = ctrl.currentPosition.coerceAtLeast(0L),
                 durationMs = ctrl.duration.takeIf { d -> d > 0 } ?: it.currentSong?.durationMs ?: 0L
             )
@@ -281,6 +325,7 @@ class PlayerController(
                 activeQueue.firstOrNull { it.id == id }
             }
         if (matched != null) {
+            val prevId = _state.value.currentSong?.id
             _state.update {
                 it.copy(
                     currentSong = matched,
@@ -288,6 +333,9 @@ class PlayerController(
                     durationMs = ctrl.duration.takeIf { d -> d > 0 } ?: matched.durationMs,
                     positionMs = ctrl.currentPosition.coerceAtLeast(0L)
                 )
+            }
+            if (matched.id > 0L && matched.id != prevId) {
+                onTrackStarted(matched.id)
             }
         }
     }
@@ -318,20 +366,34 @@ class PlayerController(
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
-            .setAlbumTitle(album.ifBlank { "Teww Library" })
+            .setAlbumTitle(album.ifBlank { "TEWW Music" })
 
         artworkPath?.let { path ->
-            val file = File(path)
-            if (file.exists()) {
-                runCatching { file.readBytes() }.onSuccess { bytes ->
-                    metaBuilder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            if (path.startsWith("http://", ignoreCase = true) ||
+                path.startsWith("https://", ignoreCase = true)
+            ) {
+                metaBuilder.setArtworkUri(Uri.parse(path))
+            } else {
+                val file = File(path)
+                if (file.exists()) {
+                    runCatching { file.readBytes() }.onSuccess { bytes ->
+                        metaBuilder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                    }
                 }
             }
         }
 
+        val mediaUri = if (filePath.startsWith("http://", ignoreCase = true) ||
+            filePath.startsWith("https://", ignoreCase = true)
+        ) {
+            Uri.parse(filePath)
+        } else {
+            Uri.fromFile(File(filePath))
+        }
+
         return MediaItem.Builder()
             .setMediaId(id.toString())
-            .setUri(Uri.fromFile(File(filePath)))
+            .setUri(mediaUri)
             .setMediaMetadata(metaBuilder.build())
             .build()
     }

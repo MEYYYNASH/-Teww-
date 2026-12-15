@@ -69,8 +69,8 @@ import com.example.ui.theme.coverGradientForHue
 import java.io.File
 
 /**
- * Floating pill bottom bar (68dp high, white/card surface, soft shadow) with 4 tabs.
- * Active tab has a soft blue pill behind it.
+ * Floating pill bottom bar (68dp high, AMOLED/editorial surface, soft shadow) with 5 tabs:
+ * Home, Discover, Search, Library, Profile. Active tab has a soft accent pill behind it.
  */
 @Composable
 fun FloatingPillNavBar(
@@ -81,16 +81,17 @@ fun FloatingPillNavBar(
     val c = LocalTewwColors.current
     val items = listOf(
         Triple(TewwTab.HOME, "Home", "nav_home"),
+        Triple(TewwTab.DISCOVER, "Discover", "nav_discover"),
         Triple(TewwTab.SEARCH, "Search", "nav_search"),
         Triple(TewwTab.LIBRARY, "Library", "nav_library"),
-        Triple(TewwTab.SETTINGS, "Settings", "nav_settings")
+        Triple(TewwTab.PROFILE, "Profile", "nav_profile")
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -99,17 +100,17 @@ fun FloatingPillNavBar(
                 .fillMaxWidth()
                 .height(68.dp)
                 .shadow(
-                    elevation = if (c.isDark) 12.dp else 10.dp,
+                    elevation = if (c.isDark) 14.dp else 10.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.40f else 0.08f),
-                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.12f)
+                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.50f else 0.08f),
+                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.12f)
                 )
                 .clip(CircleShape)
                 .background(c.card)
                 .border(1.dp, c.border, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 5.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             items.forEach { (tab, label, tag) ->
                 val isSelected = selectedTab == tab
@@ -140,16 +141,17 @@ fun FloatingPillNavBar(
                     verticalArrangement = Arrangement.Center
                 ) {
                     when (tab) {
-                        TewwTab.HOME -> HomeIcon(tint = contentTint, size = 20.dp)
-                        TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = 20.dp)
-                        TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = 20.dp)
-                        TewwTab.SETTINGS -> SettingsIcon(tint = contentTint, size = 20.dp)
+                        TewwTab.HOME -> HomeIcon(tint = contentTint, size = 19.dp)
+                        TewwTab.DISCOVER -> DiscoverIcon(tint = contentTint, size = 19.dp)
+                        TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = 19.dp)
+                        TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = 19.dp)
+                        TewwTab.PROFILE -> ProfileIcon(tint = contentTint, size = 19.dp)
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                         ),
                         color = contentTint,
@@ -274,8 +276,15 @@ fun CoverArtThumb(
         contentAlignment = Alignment.Center
     ) {
         if (!artworkPath.isNullOrBlank()) {
+            val model: Any = if (artworkPath.startsWith("http://", ignoreCase = true) ||
+                artworkPath.startsWith("https://", ignoreCase = true)
+            ) {
+                artworkPath
+            } else {
+                File(artworkPath)
+            }
             AsyncImage(
-                model = File(artworkPath),
+                model = model,
                 contentDescription = "Cover artwork",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

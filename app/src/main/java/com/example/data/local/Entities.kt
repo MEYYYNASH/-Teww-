@@ -12,12 +12,15 @@ data class SongEntity(
     val artist: String,
     val album: String = "",
     val durationMs: Long = 0L,
-    val hue: Float = 36f,
+    val hue: Float = 240f,
     val filePath: String,
     val artworkPath: String? = null,
     val isLiked: Boolean = false,
     val sourceUrl: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastPlayedAt: Long = 0L,
+    val fileSizeBytes: Long = 0L,
+    val formatLabel: String = "MP3"
 )
 
 @Entity(tableName = "playlists")
@@ -53,6 +56,32 @@ data class PlaylistItemEntity(
     val refArtist: String? = null,
     val refSourceUrl: String? = null,
     val refProvider: String? = null,
-    val refHue: Float = 210f,
+    val refHue: Float = 240f,
     val addedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "downloads")
+data class DownloadRecordEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val artist: String,
+    val sourceUrl: String,
+    val artworkUrl: String? = null,
+    val partFilePath: String,
+    val finalFilePath: String? = null,
+    val totalBytes: Long = 0L,
+    val downloadedBytes: Long = 0L,
+    val qualityLabel: String = "MP3",
+    val status: String = DownloadStatus.QUEUED,
+    val errorMessage: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+object DownloadStatus {
+    const val QUEUED = "QUEUED"
+    const val DOWNLOADING = "DOWNLOADING"
+    const val PAUSED = "PAUSED"
+    const val COMPLETED = "COMPLETED"
+    const val FAILED = "FAILED"
+    const val CANCELED = "CANCELED"
+}
