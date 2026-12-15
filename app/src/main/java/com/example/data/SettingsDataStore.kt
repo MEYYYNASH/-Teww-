@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,13 @@ enum class SelfHostedServerType(val id: String, val label: String) {
     }
 }
 
+data class EqSettings(
+    val enabled: Boolean = false,
+    val presetName: String = "Flat",
+    val bandLevelsMb: List<Int> = listOf(0, 0, 0, 0, 0),
+    val bassBoostStrength: Int = 0
+)
+
 data class UserPreferences(
     val darkMode: Boolean = true,
     val saveCopyToLibrary: Boolean = true,
@@ -32,7 +40,8 @@ data class UserPreferences(
     val serverType: SelfHostedServerType = SelfHostedServerType.NONE,
     val serverUrl: String = "",
     val serverUsername: String = "",
-    val serverSecret: String = ""
+    val serverSecret: String = "",
+    val eqSettings: EqSettings = EqSettings()
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -44,9 +53,18 @@ class SettingsDataStore(private val context: Context) {
         val SERVER_URL = stringPreferencesKey("self_hosted_server_url")
         val SERVER_USER = stringPreferencesKey("self_hosted_server_user")
         val SERVER_SECRET = stringPreferencesKey("self_hosted_server_secret")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_PRESET = stringPreferencesKey("eq_preset_name")
+        val EQ_BANDS_CSV = stringPreferencesKey("eq_bands_mb_csv")
+        val EQ_BASS = intPreferencesKey("eq_bass_boost_strength")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.tewwDataStore.data.map { prefs ->
+        val rawBands = prefs[Keys.EQ_BANDS_CSV]
+            ?.split(',')
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            ?.take(5)
+        val bands = if (rawBands != null && rawBands.size == 5) rawBands else listOf(0, 0, 0, 0, 0)
         UserPreferences(
             darkMode = prefs[Keys.DARK_MODE] ?: true,
             saveCopyToLibrary = prefs[Keys.SAVE_COPY] ?: true,
@@ -54,7 +72,13 @@ class SettingsDataStore(private val context: Context) {
             serverType = SelfHostedServerType.fromId(prefs[Keys.SERVER_TYPE]),
             serverUrl = prefs[Keys.SERVER_URL].orEmpty(),
             serverUsername = prefs[Keys.SERVER_USER].orEmpty(),
-            serverSecret = prefs[Keys.SERVER_SECRET].orEmpty()
+            serverSecret = prefs[Keys.SERVER_SECRET].orEmpty(),
+            eqSettings = EqSettings(
+                enabled = prefs[Keys.EQ_ENABLED] ?: false,
+                presetName = prefs[Keys.EQ_PRESET] ?: "Flat",
+                bandLevelsMb = bands,
+                bassBoostStrength = (prefs[Keys.EQ_BASS] ?: 0).coerceIn(0, 1000)
+            )
         )
     }
 
@@ -68,6 +92,16 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setKeepScreenAwakeInPlayer(enabled: Boolean) {
         context.tewwDataStore.edit { it[Keys.KEEP_AWAKE] = enabled }
+    }
+
+    suspend fun saveEqSettings(eq: EqSettings) {
+        val safeBands = List(5) { idx -> (eq.bandLevelsMb.getOrNull(idx) ?: 0).coerceIn(-1200, 1200) }
+        context.tewwDataStore.edit {
+            it[Keys.EQ_ENABLED] = eq.enabled
+            it[Keys.EQ_PRESET] = eq.presetName
+            it[Keys.EQ_BANDS_CSV] = safeBands.joinToString(",")
+            it[Keys.EQ_BASS] = eq.bassBoostStrength.coerceIn(0, 1000)
+        }
     }
 
     suspend fun saveServerConfig(

@@ -1,27 +1,32 @@
 package com.example.network
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 sealed interface ApkDownloadState {
     data object Idle : ApkDownloadState
+
     data class Downloading(
-        val downloadId: Long,
         val bytesDownloaded: Long,
         val totalBytes: Long
     ) : ApkDownloadState {
@@ -33,174 +38,182 @@ sealed interface ApkDownloadState {
             }
     }
 
-    data class Completed(
-        val downloadId: Long,
-        val fileName: String
+    data object Verifying : ApkDownloadState
+
+    data class ReadyToInstall(
+        val filePath: String,
+        val fileName: String,
+        val sha256Hex: String,
+        val sha256Verified: Boolean
     ) : ApkDownloadState
 
     data class Failed(val message: String) : ApkDownloadState
 }
 
-sealed interface StartApkDownloadOutcome {
-    data class Started(val downloadId: Long, val fileName: String) : StartApkDownloadOutcome
-    data class FallbackToBrowser(val url: String) : StartApkDownloadOutcome
-    data class Rejected(val message: String) : StartApkDownloadOutcome
-}
-
 /**
- * Downloads GitHub Release APKs directly via Android's system DownloadManager into the public
- * Downloads folder with a live system notification and real-time progress tracking inside TEWW Music.
- *
- * Uses zero restricted permissions (no REQUEST_INSTALL_PACKAGES, no WRITE_EXTERNAL_STORAGE).
- * Once downloaded, users tap the system download notification or "Open Downloads to Install" to let
- * Android's system Downloads / Package Installer safely update the app.
+ * Direct in-app GitHub Release APK downloader, SHA-256 integrity verifier, and Android
+ * Unknown App Sources installer launcher (via strictly scoped FileProvider).
  */
 class ApkUpdateDownloader(
     private val context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
 ) {
-    private val downloadManager: DownloadManager? =
-        context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-
     private val _states = MutableStateFlow<Map<String, ApkDownloadState>>(emptyMap())
     val states: StateFlow<Map<String, ApkDownloadState>> = _states.asStateFlow()
 
-    private val pollJobs = ConcurrentHashMap<String, Job>()
+    private val activeJobs = ConcurrentHashMap<String, Job>()
 
-    fun startDownload(release: GitHubReleaseItem): StartApkDownloadOutcome {
+    private val updatesDir: File
+        get() = File(context.cacheDir, "updates").apply { mkdirs() }
+
+    fun startDownload(
+        release: GitHubReleaseItem,
+        onReadyToInstall: (ApkDownloadState.ReadyToInstall) -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
         val apkUrl = release.apkDownloadUrl?.trim().orEmpty()
         if (!isTrustedReleaseApkUrl(apkUrl)) {
-            return StartApkDownloadOutcome.Rejected("Release does not have a valid HTTPS GitHub APK asset.")
+            val msg = "Release does not have a valid HTTPS GitHub APK asset."
+            _states.update { it + (release.tagName to ApkDownloadState.Failed(msg)) }
+            onError(msg)
+            return
         }
 
-        // On Android 7–9 (API < 29), writing to public Downloads via DownloadManager requires legacy
-        // storage permission. Fall back cleanly to the system browser without asking for broad storage permissions.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return StartApkDownloadOutcome.FallbackToBrowser(apkUrl)
-        }
-
-        val dm = downloadManager ?: return StartApkDownloadOutcome.FallbackToBrowser(apkUrl)
         val fileName = sanitizeApkFileName(
             release.apkFileName ?: "TEWW-Music-${release.tagName}.apk"
         )
 
-        return try {
-            val request = DownloadManager.Request(Uri.parse(apkUrl))
-                .setTitle("TEWW Music ${release.tagName}")
-                .setDescription("Tap notification when finished to install update")
-                .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(true)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+        activeJobs.remove(release.tagName)?.cancel()
+        activeJobs[release.tagName] = scope.launch(Dispatchers.IO) {
+            val dir = updatesDir
+            // Purge stale APKs in cache to keep storage tidy
+            dir.listFiles()?.forEach { old ->
+                if (old.name != fileName) runCatching { old.delete() }
+            }
 
-            val downloadId = dm.enqueue(request)
+            val partFile = File(dir, "$fileName.part")
+            val finalFile = File(dir, fileName)
+            runCatching { partFile.delete() }
+            runCatching { finalFile.delete() }
+
             _states.update {
                 it + (release.tagName to ApkDownloadState.Downloading(
-                    downloadId = downloadId,
                     bytesDownloaded = 0L,
                     totalBytes = release.apkSizeBytes.coerceAtLeast(0L)
                 ))
             }
-            observeProgress(release.tagName, downloadId, fileName, release.apkSizeBytes)
-            StartApkDownloadOutcome.Started(downloadId, fileName)
-        } catch (_: SecurityException) {
-            StartApkDownloadOutcome.FallbackToBrowser(apkUrl)
-        } catch (e: Exception) {
-            _states.update {
-                it + (release.tagName to ApkDownloadState.Failed(
-                    e.localizedMessage ?: "Could not start APK download"
-                ))
+
+            try {
+                val request = Request.Builder()
+                    .url(apkUrl)
+                    .header("User-Agent", "TEWW-Music-Android-Updater/2.2")
+                    .build()
+
+                val digest = MessageDigest.getInstance("SHA-256")
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("GitHub returned HTTP ${response.code}")
+                    }
+                    val body = response.body ?: throw IllegalStateException("Empty APK response")
+                    val total = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes.coerceAtLeast(0L)
+
+                    var downloaded = 0L
+                    var lastEmitMs = 0L
+                    body.byteStream().use { input ->
+                        FileOutputStream(partFile).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                                downloaded += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmitMs >= 160L) {
+                                    lastEmitMs = now
+                                    _states.update {
+                                        it + (release.tagName to ApkDownloadState.Downloading(downloaded, total))
+                                    }
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                }
+
+                if (!partFile.renameTo(finalFile)) {
+                    partFile.copyTo(finalFile, overwrite = true)
+                    partFile.delete()
+                }
+
+                _states.update { it + (release.tagName to ApkDownloadState.Verifying) }
+
+                val computedSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                var verifiedAgainstRelease = false
+
+                val checksumUrl = release.sha256AssetUrl?.trim()
+                if (!checksumUrl.isNullOrBlank() && isTrustedGitHubUrl(checksumUrl)) {
+                    val checksumBody = fetchChecksumText(checksumUrl)
+                    if (checksumBody != null) {
+                        val expected = parseExpectedSha256(checksumBody, fileName)
+                        if (expected != null) {
+                            if (!expected.equals(computedSha256, ignoreCase = true)) {
+                                finalFile.delete()
+                                throw SecurityException(
+                                    "SHA-256 checksum mismatch! Expected ${expected.take(12)}…, got ${computedSha256.take(12)}…."
+                                )
+                            }
+                            verifiedAgainstRelease = true
+                        }
+                    }
+                }
+
+                val ready = ApkDownloadState.ReadyToInstall(
+                    filePath = finalFile.absolutePath,
+                    fileName = fileName,
+                    sha256Hex = computedSha256,
+                    sha256Verified = verifiedAgainstRelease
+                )
+                _states.update { it + (release.tagName to ready) }
+                onReadyToInstall(ready)
+            } catch (ce: CancellationException) {
+                runCatching { partFile.delete() }
+                _states.update { it - release.tagName }
+                throw ce
+            } catch (e: Exception) {
+                runCatching { partFile.delete() }
+                val msg = e.localizedMessage ?: "Download failed. Try again or use Browser."
+                _states.update { it + (release.tagName to ApkDownloadState.Failed(msg)) }
+                onError(msg)
+            } finally {
+                activeJobs.remove(release.tagName)
             }
-            StartApkDownloadOutcome.FallbackToBrowser(apkUrl)
         }
     }
 
     fun cancelDownload(tagName: String) {
-        pollJobs.remove(tagName)?.cancel()
-        val current = _states.value[tagName]
-        if (current is ApkDownloadState.Downloading) {
-            runCatching { downloadManager?.remove(current.downloadId) }
-        }
+        activeJobs.remove(tagName)?.cancel()
         _states.update { it - tagName }
     }
 
-    private fun observeProgress(
-        tagName: String,
-        downloadId: Long,
-        fileName: String,
-        expectedBytes: Long
-    ) {
-        pollJobs.remove(tagName)?.cancel()
-        pollJobs[tagName] = scope.launch(Dispatchers.IO) {
-            val dm = downloadManager ?: return@launch
-            while (isActive) {
-                val query = DownloadManager.Query().setFilterById(downloadId)
-                var finished = false
-                runCatching {
-                    dm.query(query)?.use { cursor ->
-                        if (!cursor.moveToFirst()) {
-                            _states.update { it - tagName }
-                            finished = true
-                            return@use
-                        }
-                        val statusIdx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                        val downloadedIdx = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                        val totalIdx = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                        val reasonIdx = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
-
-                        val status = if (statusIdx >= 0) cursor.getInt(statusIdx) else DownloadManager.STATUS_FAILED
-                        val downloaded = if (downloadedIdx >= 0) cursor.getLong(downloadedIdx).coerceAtLeast(0L) else 0L
-                        val totalRaw = if (totalIdx >= 0) cursor.getLong(totalIdx) else -1L
-                        val total = if (totalRaw > 0L) totalRaw else expectedBytes.coerceAtLeast(0L)
-
-                        when (status) {
-                            DownloadManager.STATUS_PENDING,
-                            DownloadManager.STATUS_RUNNING,
-                            DownloadManager.STATUS_PAUSED -> {
-                                _states.update {
-                                    it + (tagName to ApkDownloadState.Downloading(
-                                        downloadId = downloadId,
-                                        bytesDownloaded = downloaded,
-                                        totalBytes = total
-                                    ))
-                                }
-                            }
-
-                            DownloadManager.STATUS_SUCCESSFUL -> {
-                                _states.update {
-                                    it + (tagName to ApkDownloadState.Completed(
-                                        downloadId = downloadId,
-                                        fileName = fileName
-                                    ))
-                                }
-                                finished = true
-                            }
-
-                            else -> {
-                                val reasonCode = if (reasonIdx >= 0) cursor.getInt(reasonIdx) else 0
-                                _states.update {
-                                    it + (tagName to ApkDownloadState.Failed(
-                                        mapFailureReason(reasonCode)
-                                    ))
-                                }
-                                finished = true
-                            }
-                        }
-                    }
-                }.onFailure {
-                    finished = true
-                }
-                if (finished) break
-                delay(400L)
-            }
-            pollJobs.remove(tagName)
+    private fun fetchChecksumText(url: String): String? = runCatching {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "TEWW-Music-Android-Updater/2.2")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (resp.isSuccessful) resp.body?.string() else null
         }
-    }
+    }.getOrNull()
 
     fun release() {
-        pollJobs.values.forEach { it.cancel() }
-        pollJobs.clear()
+        activeJobs.values.forEach { it.cancel() }
+        activeJobs.clear()
     }
 
     companion object {
@@ -211,17 +224,23 @@ class ApkUpdateDownloader(
             "github-releases.githubusercontent.com"
         )
 
-        fun isTrustedReleaseApkUrl(rawUrl: String): Boolean {
+        fun isTrustedGitHubUrl(rawUrl: String): Boolean {
             val trimmed = rawUrl.trim()
             if (!trimmed.startsWith("https://", ignoreCase = true)) return false
-            val withoutScheme = trimmed.substringAfter("://")
-            val host = withoutScheme.substringBefore('/').substringBefore('?').lowercase()
+            val host = trimmed.substringAfter("://").substringBefore('/').substringBefore('?').lowercase()
             if (host.isBlank()) return false
-            val hostAllowed = host in ALLOWED_HOSTS ||
+            return host in ALLOWED_HOSTS ||
                 host.endsWith(".githubusercontent.com") ||
                 host.endsWith(".github.com")
-            if (!hostAllowed) return false
-            val path = withoutScheme.substringAfter('/', "").substringBefore('?').lowercase()
+        }
+
+        fun isTrustedReleaseApkUrl(rawUrl: String): Boolean {
+            if (!isTrustedGitHubUrl(rawUrl)) return false
+            val path = rawUrl.trim()
+                .substringAfter("://")
+                .substringAfter('/', "")
+                .substringBefore('?')
+                .lowercase()
             return path.endsWith(".apk")
         }
 
@@ -234,11 +253,42 @@ class ApkUpdateDownloader(
         }
 
         /**
-         * Opens Android's system Downloads app so the user can tap the downloaded APK and trigger
-         * Android's built-in Package Installer without requesting restricted permissions.
+         * Parses standard `sha256sum` output lines (`<64-hex>  <filename>`) and matches the target APK.
          */
-        fun openSystemDownloadsForInstall(context: Context): Boolean {
-            val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+        fun parseExpectedSha256(checksumsText: String, apkFileName: String): String? {
+            val targetLower = apkFileName.lowercase()
+            val lines = checksumsText.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toList()
+            val shaRegex = Regex("^([a-fA-F0-9]{64})\\s+\\*?(.+)$")
+            var singleApkFallback: String? = null
+            for (line in lines) {
+                val match = shaRegex.matchEntire(line) ?: continue
+                val hash = match.groupValues[1].lowercase()
+                val name = match.groupValues[2].trim().substringAfterLast('/').lowercase()
+                if (name == targetLower) return hash
+                if (name.endsWith(".apk") && singleApkFallback == null) {
+                    singleApkFallback = hash
+                }
+            }
+            return singleApkFallback
+        }
+
+        fun canInstallUnknownApps(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+            } else {
+                true
+            }
+        }
+
+        fun openUnknownAppSourcesSettings(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             return runCatching {
@@ -247,11 +297,23 @@ class ApkUpdateDownloader(
             }.getOrDefault(false)
         }
 
-        private fun mapFailureReason(reasonCode: Int): String = when (reasonCode) {
-            DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Not enough device storage for this APK."
-            DownloadManager.ERROR_HTTP_DATA_ERROR -> "Network connection dropped during download."
-            DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Too many redirects from release host."
-            else -> "Download failed. Try downloading in your browser."
+        fun launchApkInstaller(context: Context, apkFilePath: String): Boolean {
+            val file = File(apkFilePath)
+            if (!file.exists()) return false
+            return runCatching {
+                val contentUri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(installIntent)
+                true
+            }.getOrDefault(false)
         }
     }
 }

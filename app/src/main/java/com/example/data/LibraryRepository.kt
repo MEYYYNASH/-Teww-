@@ -87,6 +87,11 @@ class LibraryRepository(
         dao.updateSongMetadata(songId, cleanTitle, cleanArtist, album.trim())
     }
 
+    suspend fun updateSongLyrics(songId: Long, lyrics: String?) {
+        val cleaned = lyrics?.trim()?.takeIf { it.isNotEmpty() }
+        dao.updateSongLyrics(songId, cleaned)
+    }
+
     suspend fun removeSong(song: SongEntity) = withContext(Dispatchers.IO) {
         dao.deleteSongById(song.id)
         importer.deleteSongFiles(song)

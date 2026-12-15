@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,8 +51,12 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AudioFileImporter
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.SongEntity
+import com.example.network.OpenCatalogProvider
+import com.example.network.OpenCatalogTrack
+import com.example.network.OpenMusicCatalogService
 import com.example.network.ResolvedLinkPreview
 import com.example.ui.LinkImportUiState
+import com.example.ui.OpenCatalogUiState
 import com.example.ui.SearchSubTab
 import com.example.ui.components.ArrowUpRightIcon
 import com.example.ui.components.ChevronDownIcon
@@ -62,6 +74,7 @@ import com.example.ui.components.LinkIcon
 import com.example.ui.components.ListIcon
 import com.example.ui.components.PlayIcon
 import com.example.ui.components.SearchIcon
+import com.example.ui.components.formatDurationMs
 import com.example.ui.theme.LocalTewwColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -69,6 +82,7 @@ import com.example.ui.theme.LocalTewwColors
 fun SearchScreen(
     subTab: SearchSubTab,
     searchQuery: String,
+    openCatalogState: OpenCatalogUiState,
     songs: List<SongEntity>,
     playlists: List<PlaylistEntity>,
     currentSongId: Long?,
@@ -77,6 +91,11 @@ fun SearchScreen(
     bottomContentPadding: Dp,
     onSelectSubTab: (SearchSubTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onSelectCatalogProvider: (OpenCatalogProvider) -> Unit,
+    onSelectCatalogGenre: (String) -> Unit,
+    onSearchOpenCatalog: () -> Unit,
+    onStreamCatalogTrack: (List<OpenCatalogTrack>, OpenCatalogTrack) -> Unit,
+    onDownloadCatalogTrack: (OpenCatalogTrack) -> Unit,
     onSearchYouTube: (String) -> Unit,
     onPlaySong: (SongEntity) -> Unit,
     onToggleLike: (SongEntity) -> Unit,
@@ -124,22 +143,32 @@ fun SearchScreen(
         item(key = "search_header") {
             Column {
                 Text(
-                    text = "Search",
+                    text = "Search & Download",
                     style = MaterialTheme.typography.displaySmall,
                     color = c.text
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Paste YouTube, Spotify, Apple Music, or direct audio links — or search YouTube & your library.",
+                    text = "Stream & download free open-licensed songs right inside TEWW, or paste a music link.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = c.muted
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 EditorialSegmentedControl(
-                    options = listOf("Link Import", "YouTube"),
-                    selectedIndex = if (subTab == SearchSubTab.LINK) 0 else 1,
+                    options = listOf("Open Music", "Link", "YouTube"),
+                    selectedIndex = when (subTab) {
+                        SearchSubTab.OPEN_MUSIC -> 0
+                        SearchSubTab.LINK -> 1
+                        SearchSubTab.YOUTUBE -> 2
+                    },
                     onSelect = { idx ->
-                        onSelectSubTab(if (idx == 0) SearchSubTab.LINK else SearchSubTab.YOUTUBE)
+                        onSelectSubTab(
+                            when (idx) {
+                                0 -> SearchSubTab.OPEN_MUSIC
+                                1 -> SearchSubTab.LINK
+                                else -> SearchSubTab.YOUTUBE
+                            }
+                        )
                     },
                     testTagPrefix = "search_segment"
                 )
@@ -147,6 +176,209 @@ fun SearchScreen(
         }
 
         when (subTab) {
+            SearchSubTab.OPEN_MUSIC -> {
+                item(key = "open_music_search_box") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            EditorialPillInput(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                placeholder = "Search songs, beats, or artists...",
+                                leadingIcon = { SearchIcon(tint = c.muted, size = 18.dp) },
+                                imeAction = ImeAction.Search,
+                                onImeAction = onSearchOpenCatalog,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("open_catalog_search_input")
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(50.dp)
+                                    .clip(CircleShape)
+                                    .background(c.accent)
+                                    .clickable(onClick = onSearchOpenCatalog)
+                                    .padding(horizontal = 18.dp)
+                                    .testTag("open_catalog_search_go"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Go",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = c.onAccent
+                                )
+                            }
+                        }
+
+                        // Catalog provider toggle (Audius Open vs Internet Archive)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OpenCatalogProvider.entries.forEach { provider ->
+                                val active = openCatalogState.provider == provider
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (active) c.softTint else c.card)
+                                        .border(
+                                            1.dp,
+                                            if (active) c.accent else c.border,
+                                            CircleShape
+                                        )
+                                        .clickable { onSelectCatalogProvider(provider) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        .testTag("catalog_provider_${provider.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = provider.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = if (active) c.accent else c.muted
+                                    )
+                                }
+                            }
+                        }
+
+                        // Genre filter chips
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OpenMusicCatalogService.GENRES.forEach { genre ->
+                                val active = openCatalogState.selectedGenre == genre
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (active) c.accent else c.card)
+                                        .border(
+                                            1.dp,
+                                            if (active) c.accent else c.border,
+                                            CircleShape
+                                        )
+                                        .clickable { onSelectCatalogGenre(genre) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = genre,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = if (active) c.onAccent else c.text
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (openCatalogState.isLoading) {
+                    item(key = "open_music_loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(c.card)
+                                .border(1.dp, c.border, RoundedCornerShape(24.dp))
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(26.dp),
+                                    color = c.accent,
+                                    strokeWidth = 2.4.dp
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = "Loading ${openCatalogState.provider.label} catalog...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.muted
+                                )
+                            }
+                        }
+                    }
+                } else if (openCatalogState.errorMessage != null) {
+                    item(key = "open_music_error") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(c.card)
+                                .border(1.dp, c.coral.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                                .padding(20.dp)
+                        ) {
+                            Text(
+                                text = "Catalog unavailable",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = c.text
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = openCatalogState.errorMessage,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.muted
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            EditorialPrimaryButton(
+                                text = "Retry",
+                                onClick = onSearchOpenCatalog,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                } else if (openCatalogState.tracks.isEmpty()) {
+                    item(key = "open_music_empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(c.card)
+                                .border(1.dp, c.border, RoundedCornerShape(24.dp))
+                                .padding(22.dp)
+                        ) {
+                            Text(
+                                text = "No matching tracks found",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = c.text
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Try a different keyword or switch between Audius Open and Open Archive.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.muted
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "open_music_label") {
+                        Text(
+                            text = if (searchQuery.isBlank()) {
+                                "TRENDING · FREE TO DOWNLOAD (${openCatalogState.tracks.size})"
+                            } else {
+                                "RESULTS · DOWNLOAD IN-APP (${openCatalogState.tracks.size})"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.accent,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    }
+                    items(openCatalogState.tracks, key = { it.id }) { track ->
+                        OpenCatalogTrackRow(
+                            track = track,
+                            onStream = { onStreamCatalogTrack(openCatalogState.tracks, track) },
+                            onDownload = { onDownloadCatalogTrack(track) }
+                        )
+                    }
+                }
+            }
+
             SearchSubTab.LINK -> {
                 item(key = "link_import_card") {
                     Column(
@@ -164,7 +396,7 @@ fun SearchScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "YouTube, YouTube Music, Spotify, Apple Music (iOS), or direct .mp3 / .flac / .m4a links.",
+                            text = "Direct .mp3 / .flac / .wav / .m4a links download offline. YouTube, Spotify & Apple Music load info & previews.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.muted
                         )
@@ -173,7 +405,7 @@ fun SearchScreen(
                         EditorialPillInput(
                             value = linkState.urlInput,
                             onValueChange = onLinkUrlChange,
-                            placeholder = "https://youtu.be/... or Spotify / Apple Music",
+                            placeholder = "https://... (.mp3/.flac, YouTube, Spotify, Apple)",
                             leadingIcon = { LinkIcon(tint = c.muted, size = 18.dp) },
                             imeAction = ImeAction.Go,
                             onImeAction = onInspectLink,
@@ -345,7 +577,6 @@ fun SearchScreen(
                                         .testTag("link_download_direct_button")
                                 )
                             } else {
-                                // Primary in-app playback option when permitted (YouTube official embed OR Apple Music official 30s preview)
                                 if (preview.youtubeVideoId != null) {
                                     EditorialPrimaryButton(
                                         text = "Play in YouTube Player",
@@ -388,7 +619,7 @@ fun SearchScreen(
 
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "${preview.provider.displayName} streams are DRM/platform-protected and cannot be downloaded as raw MP3s. Use Save Track or import your own audio files for offline playback.",
+                                    text = "${preview.provider.displayName} streams are DRM-protected. For direct offline MP3 downloads inside TEWW, use the Open Music tab or direct audio links.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.muted
                                 )
@@ -452,36 +683,6 @@ fun SearchScreen(
                     }
                 }
 
-                item(key = "link_source_chips") {
-                    val sources = listOf(
-                        "YouTube", "YouTube Music", "Spotify", "Apple Music (iOS)", "Direct MP3/FLAC"
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        sources.forEach { source ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(c.card)
-                                    .border(1.dp, c.border, CircleShape)
-                                    .clickable {
-                                        onShowToast("Paste any $source link above and tap Inspect")
-                                    }
-                                    .padding(horizontal = 13.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = source,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.muted
-                                )
-                            }
-                        }
-                    }
-                }
-
                 item(key = "link_import_tracklist_row") {
                     EditorialActionRow(
                         title = "Import tracklist or CSV",
@@ -508,7 +709,7 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "How link import & downloads work",
+                                text = "How downloads & link import work",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = c.text,
                                 modifier = Modifier.weight(1f)
@@ -523,7 +724,7 @@ fun SearchScreen(
                             Column {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "• Direct audio links (.mp3, .flac, .wav, .m4a, .aac, .ogg) download offline via the Download Manager.\n• YouTube links play in-app via YouTube's official embed and save to playlists.\n• Apple Music (iOS) links load official artwork & 30s previews via iTunes Lookup.\n• Spotify links load track info, save to playlists, and open in Spotify. Protected streams are never ripped.",
+                                    text = "• Open Music tab downloads full open-licensed songs directly into TEWW Music.\n• Direct audio links (.mp3, .flac, .wav, .m4a, .aac, .ogg) download offline via the Download Manager.\n• YouTube links play in-app via YouTube's official embed and save to playlists.\n• Apple Music & Spotify links load official metadata and previews.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.muted
                                 )
@@ -620,6 +821,83 @@ fun SearchScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OpenCatalogTrackRow(
+    track: OpenCatalogTrack,
+    onStream: () -> Unit,
+    onDownload: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(c.card)
+            .border(1.dp, c.border, RoundedCornerShape(20.dp))
+            .clickable(onClick = onStream)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("open_track_${track.id}"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverArtThumb(
+            artworkPath = track.artworkUrl,
+            hue = track.hue,
+            size = 52.dp,
+            cornerRadius = 12.dp
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            val durText = if (track.durationMs > 0L) " \u00B7 ${formatDurationMs(track.durationMs)}" else ""
+            Text(
+                text = "${track.artist}$durText",
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(c.segmentedBg)
+                .clickable(onClick = onStream)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Stream ${track.title}"
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            PlayIcon(tint = c.text, size = 16.dp)
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(c.accent)
+                .clickable(onClick = onDownload)
+                .testTag("download_open_track_${track.id}")
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Download ${track.title} offline"
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            DownloadIcon(tint = c.onAccent, size = 18.dp)
         }
     }
 }

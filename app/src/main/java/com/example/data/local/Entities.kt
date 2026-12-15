@@ -20,7 +20,9 @@ data class SongEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val lastPlayedAt: Long = 0L,
     val fileSizeBytes: Long = 0L,
-    val formatLabel: String = "MP3"
+    val formatLabel: String = "MP3",
+    val playCount: Int = 0,
+    val lyricsText: String? = null
 )
 
 @Entity(tableName = "playlists")

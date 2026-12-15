@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.AudioFileImporter
+import com.example.data.LyricsParser
 import com.example.data.TracklistParser
 import com.example.network.ApkUpdateDownloader
 import com.example.network.GitHubUpdateChecker
@@ -116,5 +117,36 @@ class ExampleUnitTest {
         assertEquals("TEWW-Music-v2.1.0.apk", ApkUpdateDownloader.sanitizeApkFileName("TEWW-Music-v2.1.0.apk"))
         assertEquals("TEWW-Music-v2.1.0.apk", ApkUpdateDownloader.sanitizeApkFileName("../TEWW Music/v2.1.0"))
         assertEquals("TEWW-Music-update.apk", ApkUpdateDownloader.sanitizeApkFileName("   "))
+    }
+
+    @Test
+    fun sha256ChecksumParsingMatchesExactApkEntry() {
+        val sampleHash = "a".repeat(64)
+        val otherHash = "b".repeat(64)
+        val body = """
+            $otherHash  TEWW-Music-v2.2.0.aab
+            $sampleHash  TEWW-Music-v2.2.0.apk
+        """.trimIndent()
+        assertEquals(sampleHash, ApkUpdateDownloader.parseExpectedSha256(body, "TEWW-Music-v2.2.0.apk"))
+        assertNull(ApkUpdateDownloader.parseExpectedSha256("not a valid checksum line", "TEWW-Music-v2.2.0.apk"))
+    }
+
+    @Test
+    fun lyricsParserHandlesSyncedLrcAndActiveLineLookup() {
+        val lrc = """
+            [ti:Midnight Glow]
+            [00:05.00] First synced line
+            [00:12.50] Second synced line
+            [00:25.00] Final chorus
+        """.trimIndent()
+        val parsed = LyricsParser.parse(lrc)
+        assertTrue(parsed.isSynced)
+        assertEquals(3, parsed.lines.size)
+        assertEquals(5_000L, parsed.lines[0].timeMs)
+        assertEquals(12_500L, parsed.lines[1].timeMs)
+        assertEquals(-1, LyricsParser.findActiveLineIndex(parsed.lines, 1_000L))
+        assertEquals(0, LyricsParser.findActiveLineIndex(parsed.lines, 6_000L))
+        assertEquals(1, LyricsParser.findActiveLineIndex(parsed.lines, 15_000L))
+        assertEquals(2, LyricsParser.findActiveLineIndex(parsed.lines, 30_000L))
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +55,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.DownloadStatus
@@ -125,6 +129,7 @@ fun TewwApp(
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val profileSubScreen by viewModel.profileSubScreen.collectAsStateWithLifecycle()
     val searchSubTab by viewModel.searchSubTab.collectAsStateWithLifecycle()
+    val openCatalogState by viewModel.openCatalogState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val librarySubTab by viewModel.librarySubTab.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
@@ -136,6 +141,7 @@ fun TewwApp(
     val linkImportState by viewModel.linkImportState.collectAsStateWithLifecycle()
     val releasesState by viewModel.releasesState.collectAsStateWithLifecycle()
     val apkDownloadStates by viewModel.apkDownloadStates.collectAsStateWithLifecycle()
+    val eqHardwareInfo by viewModel.eqHardwareInfo.collectAsStateWithLifecycle()
     val selfHostedState by viewModel.selfHostedState.collectAsStateWithLifecycle()
     val sleepTimerSeconds by viewModel.sleepTimerSeconds.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
@@ -147,11 +153,26 @@ fun TewwApp(
     var songToRemove by remember { mutableStateOf<SongEntity?>(null) }
     var songToAddToList by remember { mutableStateOf<SongEntity?>(null) }
     var songToEditMeta by remember { mutableStateOf<SongEntity?>(null) }
+    var lrcTargetSongId by remember { mutableStateOf<Long?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showClearLibraryDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showLaunchSplash by remember { mutableStateOf(true) }
     var showReplaySplash by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canInstallUnknownApps by remember {
+        mutableStateOf(ApkUpdateDownloader.canInstallUnknownApps(context))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canInstallUnknownApps = ApkUpdateDownloader.canInstallUnknownApps(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var hasNotificationPermission by remember {
         mutableStateOf(checkNotificationPermission(context))
@@ -192,6 +213,22 @@ fun TewwApp(
                 if (tracklistNameInput.isBlank()) {
                     tracklistNameInput = readFileNameWithoutExt(context, uri) ?: "Imported list"
                 }
+            }
+        }
+    }
+
+    // Zero-permission SAF picker for synced .lrc / .txt lyrics files
+    val lrcFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val targetId = lrcTargetSongId
+        lrcTargetSongId = null
+        if (uri != null && targetId != null) {
+            val text = readTextFromUri(context, uri)
+            if (!text.isNullOrBlank()) {
+                viewModel.saveSongLyrics(targetId, text)
+            } else {
+                viewModel.showToast("Could not read lyrics file")
             }
         }
     }
@@ -296,19 +333,29 @@ fun TewwApp(
                             tab == TewwTab.PROFILE && subScreen == ProfileSubScreen.RELEASES -> ReleasesScreen(
                                 releasesState = releasesState,
                                 apkDownloadStates = apkDownloadStates,
+                                canInstallUnknownApps = canInstallUnknownApps,
                                 bottomContentPadding = bottomContentPadding,
                                 onBack = { viewModel.openProfileSubScreen(ProfileSubScreen.NONE) },
                                 onRefresh = { viewModel.loadReleases(force = true) },
+                                onRequestUnknownAppsPermission = {
+                                    if (!ApkUpdateDownloader.openUnknownAppSourcesSettings(context)) {
+                                        viewModel.showToast("Open Android Settings → Apps → Special app access → Install unknown apps")
+                                    }
+                                },
                                 onDownloadApkInApp = { release ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.downloadReleaseApk(release) { fallbackUrl ->
-                                        openExternalUrl(context, fallbackUrl)
+                                    viewModel.downloadReleaseApk(release) { ready ->
+                                        if (ApkUpdateDownloader.canInstallUnknownApps(context)) {
+                                            ApkUpdateDownloader.launchApkInstaller(context, ready.filePath)
+                                        }
                                     }
                                 },
                                 onCancelApkDownload = viewModel::cancelReleaseApkDownload,
-                                onOpenSystemDownloads = {
-                                    if (!ApkUpdateDownloader.openSystemDownloadsForInstall(context)) {
-                                        viewModel.showToast("Open your device's Downloads app to install the APK")
+                                onInstallDownloadedApk = { ready ->
+                                    if (!ApkUpdateDownloader.canInstallUnknownApps(context)) {
+                                        ApkUpdateDownloader.openUnknownAppSourcesSettings(context)
+                                    } else if (!ApkUpdateDownloader.launchApkInstaller(context, ready.filePath)) {
+                                        viewModel.showToast("Could not open Android package installer for this APK")
                                     }
                                 },
                                 onOpenUrl = { url -> openExternalUrl(context, url) }
@@ -423,6 +470,7 @@ fun TewwApp(
                             tab == TewwTab.SEARCH -> SearchScreen(
                                 subTab = searchSubTab,
                                 searchQuery = searchQuery,
+                                openCatalogState = openCatalogState,
                                 songs = songs,
                                 playlists = playlists,
                                 currentSongId = playbackState.currentSong?.id,
@@ -431,6 +479,17 @@ fun TewwApp(
                                 bottomContentPadding = bottomContentPadding,
                                 onSelectSubTab = viewModel::selectSearchSubTab,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
+                                onSelectCatalogProvider = viewModel::selectOpenCatalogProvider,
+                                onSelectCatalogGenre = viewModel::selectOpenCatalogGenre,
+                                onSearchOpenCatalog = viewModel::searchOpenCatalog,
+                                onStreamCatalogTrack = { list, track ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.streamOpenCatalogTrack(list, track)
+                                },
+                                onDownloadCatalogTrack = { track ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.downloadOpenCatalogTrack(track)
+                                },
                                 onSearchYouTube = { q -> openYouTubeSearch(context, q) },
                                 onPlaySong = { song ->
                                     ensureNotificationPermissionIfNeeded()
@@ -567,6 +626,8 @@ fun TewwApp(
                     playbackState = playbackState,
                     keepScreenAwake = preferences.keepScreenAwakeInPlayer,
                     sleepTimerSeconds = sleepTimerSeconds,
+                    eqSettings = preferences.eqSettings,
+                    eqHardwareInfo = eqHardwareInfo,
                     onClose = viewModel::closeNowPlaying,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onNext = viewModel::nextTrack,
@@ -578,10 +639,11 @@ fun TewwApp(
                     onSelectQueueIndex = viewModel::playQueueIndex,
                     onSelectSpeed = viewModel::setPlaybackSpeed,
                     onSetSleepTimer = viewModel::setSleepTimer,
-                    onOpenEqualizer = {
-                        if (!openSystemEqualizer(context)) {
-                            viewModel.showToast("No system equalizer found on this device")
-                        }
+                    onUpdateEqSettings = viewModel::updateEqSettings,
+                    onSaveSongLyrics = viewModel::saveSongLyrics,
+                    onPickLrcFileForSong = { songId ->
+                        lrcTargetSongId = songId
+                        lrcFileLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     }
                 )
             }

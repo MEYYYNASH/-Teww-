@@ -22,6 +22,7 @@ data class GitHubReleaseItem(
     val apkDownloadUrl: String?,
     val apkFileName: String?,
     val apkSizeBytes: Long,
+    val sha256AssetUrl: String? = null,
     val releasePageUrl: String
 )
 
@@ -94,17 +95,21 @@ class GitHubUpdateChecker(
                         var apkUrl: String? = null
                         var apkName: String? = null
                         var apkSize = 0L
+                        var sha256Url: String? = null
                         val assets = obj.optJSONArray("assets")
                         if (assets != null) {
                             for (a in 0 until assets.length()) {
                                 val asset = assets.optJSONObject(a) ?: continue
                                 val name = asset.optString("name").trim()
+                                val lower = name.lowercase()
                                 val url = asset.optString("browser_download_url").trim()
-                                if (name.lowercase().endsWith(".apk") && url.startsWith("https://")) {
+                                if (!url.startsWith("https://")) continue
+                                if (apkUrl == null && lower.endsWith(".apk")) {
                                     apkUrl = url
                                     apkName = name
                                     apkSize = asset.optLong("size", 0L)
-                                    break
+                                } else if (sha256Url == null && (lower.contains("sha256") || lower.endsWith(".sha256"))) {
+                                    sha256Url = url
                                 }
                             }
                         }
@@ -127,6 +132,7 @@ class GitHubUpdateChecker(
                                 apkDownloadUrl = apkUrl,
                                 apkFileName = apkName,
                                 apkSizeBytes = apkSize,
+                                sha256AssetUrl = sha256Url,
                                 releasePageUrl = obj.optString("html_url").trim()
                             )
                         )

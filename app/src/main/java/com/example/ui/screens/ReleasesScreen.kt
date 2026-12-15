@@ -58,12 +58,14 @@ import com.example.ui.theme.LocalTewwColors
 fun ReleasesScreen(
     releasesState: ReleasesUiState,
     apkDownloadStates: Map<String, ApkDownloadState>,
+    canInstallUnknownApps: Boolean,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onRequestUnknownAppsPermission: () -> Unit,
     onDownloadApkInApp: (GitHubReleaseItem) -> Unit,
     onCancelApkDownload: (String) -> Unit,
-    onOpenSystemDownloads: () -> Unit,
+    onInstallDownloadedApk: (ApkDownloadState.ReadyToInstall) -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
     val c = LocalTewwColors.current
@@ -112,7 +114,7 @@ fun ReleasesScreen(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "UPDATES & VERSIONS",
+                        text = "IN-APP UPDATER",
                         style = MaterialTheme.typography.labelSmall,
                         color = c.accent
                     )
@@ -146,6 +148,63 @@ fun ReleasesScreen(
                     } else {
                         RefreshIcon(tint = c.text, size = 20.dp)
                     }
+                }
+            }
+        }
+
+        // Unknown App Install Permission Card
+        item(key = "releases_permission_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (canInstallUnknownApps) c.card else c.softTint)
+                    .border(
+                        width = 1.dp,
+                        color = if (canInstallUnknownApps) c.border else c.accent.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+                    .padding(18.dp)
+                    .testTag("releases_unknown_apps_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (canInstallUnknownApps) "Direct APK install ready" else "Install unknown apps access",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = if (canInstallUnknownApps) {
+                                "TEWW Music can verify SHA-256 checksums and launch Android's package installer directly."
+                            } else {
+                                "Enable \"Allow from this source\" so TEWW Music can install GitHub Release updates right inside the app."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    StatusPill(
+                        label = if (canInstallUnknownApps) "Granted" else "Needed",
+                        bgColor = if (canInstallUnknownApps) c.softTint else c.accent,
+                        textColor = if (canInstallUnknownApps) c.accent else c.onAccent
+                    )
+                }
+
+                if (!canInstallUnknownApps) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    EditorialPrimaryButton(
+                        text = "Allow Unknown App Installs",
+                        onClick = onRequestUnknownAppsPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("grant_unknown_apps_button")
+                    )
                 }
             }
         }
@@ -204,7 +263,7 @@ fun ReleasesScreen(
                             releasesState.isLoading -> "Checking..."
                             hasUpdate -> "Update available: v${latestRelease?.versionName}"
                             releasesState.releases.isNotEmpty() -> "Up to date"
-                            else -> "Open-source builds"
+                            else -> "GitHub Releases"
                         },
                         bgColor = if (hasUpdate) c.accent else c.softTint,
                         textColor = if (hasUpdate) c.onAccent else c.accent
@@ -234,10 +293,12 @@ fun ReleasesScreen(
                     ApkDownloadActionBlock(
                         release = latestRelease,
                         downloadState = apkDownloadStates[latestRelease.tagName] ?: ApkDownloadState.Idle,
-                        primaryIdleLabel = "Download & Update (${latestRelease.tagName})",
+                        canInstallUnknownApps = canInstallUnknownApps,
+                        primaryIdleLabel = "Download & Install ${latestRelease.tagName}",
                         onDownloadInApp = { onDownloadApkInApp(latestRelease) },
                         onCancel = { onCancelApkDownload(latestRelease.tagName) },
-                        onOpenDownloads = onOpenSystemDownloads,
+                        onInstallReady = onInstallDownloadedApk,
+                        onRequestPermission = onRequestUnknownAppsPermission,
                         onOpenBrowser = { onOpenUrl(latestRelease.apkDownloadUrl) }
                     )
                 }
@@ -324,9 +385,11 @@ fun ReleasesScreen(
                 ReleaseHistoryCard(
                     release = release,
                     downloadState = apkDownloadStates[release.tagName] ?: ApkDownloadState.Idle,
+                    canInstallUnknownApps = canInstallUnknownApps,
                     onDownloadInApp = { onDownloadApkInApp(release) },
                     onCancelDownload = { onCancelApkDownload(release.tagName) },
-                    onOpenSystemDownloads = onOpenSystemDownloads,
+                    onInstallReady = onInstallDownloadedApk,
+                    onRequestPermission = onRequestUnknownAppsPermission,
                     onOpenBrowserApk = { url -> onOpenUrl(url) },
                     onOpenReleasePage = { onOpenUrl(release.releasePageUrl) }
                 )
@@ -348,37 +411,11 @@ fun ReleasesScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Push to GitHub or trigger the Release Build workflow to publish v${BuildConfig.VERSION_NAME} with an installable APK.",
+                        text = "Push to GitHub or trigger the Release Build workflow to publish v${BuildConfig.VERSION_NAME} with an installable APK and SHA256SUMS.txt.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted
                     )
                 }
-            }
-        }
-
-        // How in-app APK updates install
-        item(key = "releases_install_tip") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(c.card)
-                    .border(1.dp, c.border, RoundedCornerShape(22.dp))
-                    .padding(18.dp)
-            ) {
-                Text(
-                    text = "HOW TO INSTALL UPDATES",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.accent
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "1. Tap Download APK to save the update into your device's Downloads folder.\n" +
-                        "2. Tap Open Downloads to Install (or tap the finished download notification) to launch Android's package installer.\n" +
-                        "3. If switching from an older differently signed build causes a package conflict, uninstall the old build once — future releases from ${AppConfig.GITHUB_REPO} update directly in place.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.muted
-                )
             }
         }
     }
@@ -388,9 +425,11 @@ fun ReleasesScreen(
 private fun ReleaseHistoryCard(
     release: GitHubReleaseItem,
     downloadState: ApkDownloadState,
+    canInstallUnknownApps: Boolean,
     onDownloadInApp: () -> Unit,
     onCancelDownload: () -> Unit,
-    onOpenSystemDownloads: () -> Unit,
+    onInstallReady: (ApkDownloadState.ReadyToInstall) -> Unit,
+    onRequestPermission: () -> Unit,
     onOpenBrowserApk: (String) -> Unit,
     onOpenReleasePage: () -> Unit
 ) {
@@ -424,8 +463,8 @@ private fun ReleaseHistoryCard(
             if (release.isInstalled) {
                 StatusPill(label = "Installed", bgColor = c.softTint, textColor = c.accentSecondary)
             }
-            if (release.isPrerelease) {
-                StatusPill(label = "Pre-release", bgColor = c.segmentedBg, textColor = c.coral)
+            if (release.sha256AssetUrl != null) {
+                StatusPill(label = "SHA-256", bgColor = c.softTint, textColor = c.accent)
             }
             Spacer(modifier = Modifier.weight(1f))
             Text(
@@ -473,10 +512,12 @@ private fun ReleaseHistoryCard(
             ApkDownloadActionBlock(
                 release = release,
                 downloadState = downloadState,
-                primaryIdleLabel = if (release.isNewerThanInstalled) "Download & Update" else "Download APK",
+                canInstallUnknownApps = canInstallUnknownApps,
+                primaryIdleLabel = if (release.isNewerThanInstalled) "Download & Install" else "Download APK",
                 onDownloadInApp = onDownloadInApp,
                 onCancel = onCancelDownload,
-                onOpenDownloads = onOpenSystemDownloads,
+                onInstallReady = onInstallReady,
+                onRequestPermission = onRequestPermission,
                 onOpenBrowser = { onOpenBrowserApk(release.apkDownloadUrl) },
                 secondaryActionLabel = "Release Notes",
                 onSecondaryAction = onOpenReleasePage
@@ -495,10 +536,12 @@ private fun ReleaseHistoryCard(
 private fun ApkDownloadActionBlock(
     release: GitHubReleaseItem,
     downloadState: ApkDownloadState,
+    canInstallUnknownApps: Boolean,
     primaryIdleLabel: String,
     onDownloadInApp: () -> Unit,
     onCancel: () -> Unit,
-    onOpenDownloads: () -> Unit,
+    onInstallReady: (ApkDownloadState.ReadyToInstall) -> Unit,
+    onRequestPermission: () -> Unit,
     onOpenBrowser: () -> Unit,
     secondaryActionLabel: String = "Browser",
     onSecondaryAction: () -> Unit = onOpenBrowser
@@ -515,7 +558,7 @@ private fun ApkDownloadActionBlock(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (hasTotal) "Downloading update ($pct%)..." else "Downloading update...",
+                        text = if (hasTotal) "Downloading APK ($pct%)..." else "Downloading APK...",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = c.accent
                     )
@@ -562,25 +605,64 @@ private fun ApkDownloadActionBlock(
             }
         }
 
-        is ApkDownloadState.Completed -> {
+        ApkDownloadState.Verifying -> {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Saved to Downloads: ${downloadState.fileName}",
+                    text = "Verifying SHA-256 checksum...",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = c.accent
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = c.accentSecondary,
+                    trackColor = c.segmentedBg
+                )
+            }
+        }
+
+        is ApkDownloadState.ReadyToInstall -> {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatusPill(
+                        label = if (downloadState.sha256Verified) "SHA-256 Verified" else "Ready",
+                        bgColor = c.softTint,
+                        textColor = c.accent
+                    )
+                    Text(
+                        text = downloadState.sha256Hex.take(14) + "…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.muted
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    EditorialPrimaryButton(
-                        text = "Open Downloads to Install",
-                        onClick = onOpenDownloads,
-                        modifier = Modifier
-                            .weight(1.45f)
-                            .testTag("install_apk_${release.tagName}")
-                    )
+                    if (canInstallUnknownApps) {
+                        EditorialPrimaryButton(
+                            text = "Install Now",
+                            onClick = { onInstallReady(downloadState) },
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .testTag("install_apk_${release.tagName}")
+                        )
+                    } else {
+                        EditorialPrimaryButton(
+                            text = "Allow & Install",
+                            onClick = onRequestPermission,
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .testTag("allow_and_install_${release.tagName}")
+                        )
+                    }
                     EditorialSecondaryButton(
                         text = "Browser",
                         onClick = onOpenBrowser,
@@ -603,7 +685,7 @@ private fun ApkDownloadActionBlock(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     EditorialPrimaryButton(
-                        text = "Retry Download",
+                        text = "Retry",
                         onClick = onDownloadInApp,
                         modifier = Modifier.weight(1.1f)
                     )

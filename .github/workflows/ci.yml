@@ -53,7 +53,7 @@ jobs:
         id: ver
         run: |
           VERSION=$(grep -oP 'versionName\s*=\s*.*?"\K[0-9]+\.[0-9]+\.[0-9]+' app/build.gradle.kts | head -n 1)
-          VERSION="${VERSION:-2.1.0}"
+          VERSION="${VERSION:-2.2.0}"
           CODE=$((100 + GITHUB_RUN_NUMBER))
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
@@ -68,18 +68,19 @@ jobs:
           VERSION_CODE: ${{ steps.ver.outputs.code }}
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Prepare named APK
+      - name: Prepare named APK and SHA-256 checksum
         env:
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
           mkdir -p dist-debug
           cp app/build/outputs/apk/debug/app-debug.apk "dist-debug/TEWW-Music-${TAG}.apk"
+          (cd dist-debug && sha256sum "TEWW-Music-${TAG}.apk" > SHA256SUMS.txt)
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: teww-music-${{ steps.ver.outputs.tag }}-${{ github.sha }}
-          path: dist-debug/TEWW-Music-${{ steps.ver.outputs.tag }}.apk
+          path: dist-debug/*
           if-no-files-found: error
 
       - name: Publish versioned APK to GitHub Releases
@@ -91,14 +92,16 @@ jobs:
           body: |
             Automated build of **TEWW Music ${{ steps.ver.outputs.tag }}** (build #${{ steps.ver.outputs.code }}, commit `${{ github.sha }}`).
 
-            ### Highlights
-            - In-app APK updater with live download progress and quick Downloads installer shortcut
-            - Dedicated YouTube tab with official in-app YouTube player & search
-            - Universal Link Import for YouTube, Spotify, Apple Music (with 30s previews), and direct audio URLs
-            - Automatic update check on launch with one-tap update banner on Home
+            ### What's New in v2.2.0
+            - **Direct In-App APK Install**: Checks Android's "Install unknown apps" permission, verifies `SHA256SUMS.txt`, and launches Android's Package Installer right inside TEWW Music
+            - **Free Open Music Downloads**: Search, stream, and download full open-licensed tracks directly inside TEWW Music via Audius Open & Open Archive
+            - **Built-in 5-Band Equalizer & Bass Boost**: Live native DSP effects with 6 presets
+            - **Pro Full Player**: Dynamic album-art color glow, interactive Canvas waveform scrubber, and synced `.lrc` lyrics viewer (tap any line to seek)
+            - **Smart Playlists**: Auto-updating Most Played, Recently Added, and Lossless Audio playlists
 
             > Note: If upgrading from an older APK signed with a different key shows "App not installed as package conflicts with an existing package", uninstall the old TEWW Music app once and install this APK. Future updates from this repo use the same signing key and install directly over it.
           prerelease: false
           make_latest: "true"
           fail_on_unmatched_files: true
-          files: dist-debug/TEWW-Music-${{ steps.ver.outputs.tag }}.apk
+          files: |
+            dist-debug/*

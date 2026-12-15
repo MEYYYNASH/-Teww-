@@ -26,11 +26,14 @@ interface TewwDao {
     @Query("UPDATE songs SET isLiked = :isLiked WHERE id = :songId")
     suspend fun updateSongLiked(songId: Long, isLiked: Boolean)
 
-    @Query("UPDATE songs SET lastPlayedAt = :playedAt WHERE id = :songId")
+    @Query("UPDATE songs SET lastPlayedAt = :playedAt, playCount = playCount + 1 WHERE id = :songId")
     suspend fun markSongPlayed(songId: Long, playedAt: Long)
 
     @Query("UPDATE songs SET title = :title, artist = :artist, album = :album WHERE id = :songId")
     suspend fun updateSongMetadata(songId: Long, title: String, artist: String, album: String)
+
+    @Query("UPDATE songs SET lyricsText = :lyrics WHERE id = :songId")
+    suspend fun updateSongLyrics(songId: Long, lyrics: String?)
 
     @Query("UPDATE songs SET isLiked = 0")
     suspend fun clearAllLikes()

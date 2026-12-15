@@ -1,0 +1,779 @@
+package com.example.ui.components
+
+import android.graphics.BitmapFactory
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.EqSettings
+import com.example.data.LyricsParser
+import com.example.playback.EqHardwareInfo
+import com.example.playback.TEWW_EQ_PRESETS
+import com.example.ui.theme.LocalTewwColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+data class ArtworkGlowPalette(
+    val primaryGlow: Color,
+    val secondaryGlow: Color
+)
+
+/**
+ * Extracts vibrant ambient glow colors from a local artwork file off the main thread,
+ * smoothly falling back to the track's deterministic hue when artwork is remote or absent.
+ */
+@Composable
+fun rememberArtworkGlowPalette(
+    artworkPath: String?,
+    fallbackHue: Float,
+    isDark: Boolean
+): ArtworkGlowPalette {
+    val defaultPrimary = remember(fallbackHue, isDark) {
+        Color.hsl(
+            hue = ((fallbackHue % 360f) + 360f) % 360f,
+            saturation = if (isDark) 0.72f else 0.58f,
+            lightness = if (isDark) 0.56f else 0.50f
+        )
+    }
+    val defaultSecondary = remember(fallbackHue, isDark) {
+        Color.hsl(
+            hue = (((fallbackHue + 46f) % 360f) + 360f) % 360f,
+            saturation = if (isDark) 0.68f else 0.52f,
+            lightness = if (isDark) 0.52f else 0.54f
+        )
+    }
+
+    val extracted by produceState(
+        initialValue = ArtworkGlowPalette(defaultPrimary, defaultSecondary),
+        key1 = artworkPath,
+        key2 = fallbackHue,
+        key3 = isDark
+    ) {
+        val path = artworkPath?.trim()
+        if (path.isNullOrBlank() || path.startsWith("http", ignoreCase = true)) {
+            value = ArtworkGlowPalette(defaultPrimary, defaultSecondary)
+            return@produceState
+        }
+        val sampled = withContext(Dispatchers.IO) {
+            extractDominantGlowFromFile(path, isDark)
+        }
+        value = sampled ?: ArtworkGlowPalette(defaultPrimary, defaultSecondary)
+    }
+
+    val animPrimary by animateColorAsState(extracted.primaryGlow, tween(450), label = "glowPrimary")
+    val animSecondary by animateColorAsState(extracted.secondaryGlow, tween(450), label = "glowSecondary")
+    return ArtworkGlowPalette(animPrimary, animSecondary)
+}
+
+private fun extractDominantGlowFromFile(path: String, isDark: Boolean): ArtworkGlowPalette? = runCatching {
+    val file = File(path)
+    if (!file.exists()) return@runCatching null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val sample = (maxOf(bounds.outWidth, bounds.outHeight) / 32).coerceAtLeast(1)
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bmp = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
+
+    var rSum = 0L
+    var gSum = 0L
+    var bSum = 0L
+    var count = 0L
+    var bestSat = -1f
+    var vibrantColor = android.graphics.Color.rgb(111, 140, 255)
+    val hsv = FloatArray(3)
+
+    val w = bmp.width
+    val h = bmp.height
+    for (y in 0 until h step 2) {
+        for (x in 0 until w step 2) {
+            val px = bmp.getPixel(x, y)
+            val r = android.graphics.Color.red(px)
+            val g = android.graphics.Color.green(px)
+            val b = android.graphics.Color.blue(px)
+            rSum += r
+            gSum += g
+            bSum += b
+            count++
+            android.graphics.Color.RGBToHSV(r, g, b, hsv)
+            val score = hsv[1] * (1f - abs(hsv[2] - 0.55f))
+            if (score > bestSat && hsv[2] > 0.18f) {
+                bestSat = score
+                vibrantColor = px
+            }
+        }
+    }
+    bmp.recycle()
+    if (count == 0L) return@runCatching null
+
+    val avgR = (rSum / count).toInt()
+    val avgG = (gSum / count).toInt()
+    val avgB = (bSum / count).toInt()
+
+    android.graphics.Color.RGBToHSV(
+        android.graphics.Color.red(vibrantColor),
+        android.graphics.Color.green(vibrantColor),
+        android.graphics.Color.blue(vibrantColor),
+        hsv
+    )
+    val primary = Color.hsl(
+        hue = hsv[0],
+        saturation = hsv[1].coerceIn(0.45f, 0.85f),
+        lightness = if (isDark) 0.58f else 0.48f
+    )
+    android.graphics.Color.RGBToHSV(avgR, avgG, avgB, hsv)
+    val secondary = Color.hsl(
+        hue = hsv[0],
+        saturation = hsv[1].coerceIn(0.35f, 0.78f),
+        lightness = if (isDark) 0.48f else 0.54f
+    )
+    ArtworkGlowPalette(primary, secondary)
+}.getOrNull()
+
+/**
+ * Interactive 52-bar Canvas Waveform Scrubber with deterministic per-track contour,
+ * tap-to-seek, drag-to-scrub, and subtle live playback motion.
+ */
+@Composable
+fun WaveformScrubber(
+    trackSeed: String,
+    progressFraction: Float,
+    isPlaying: Boolean,
+    activeColor: Color,
+    inactiveColor: Color,
+    onScrubFraction: (Float) -> Unit,
+    onScrubFinished: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val barCount = 52
+    val amplitudes = remember(trackSeed) {
+        val baseHash = trackSeed.hashCode()
+        List(barCount) { i ->
+            val phase = (i * 0.42f) + ((baseHash and 0xFF) * 0.03f)
+            val waveA = abs(sin(phase))
+            val waveB = abs(sin(phase * 1.93f + ((baseHash ushr 8) and 0x3F) * 0.1f))
+            val envelope = sin((i.toFloat() / (barCount - 1)) * Math.PI).toFloat().coerceIn(0.25f, 1f)
+            (0.22f + (waveA * 0.48f + waveB * 0.30f) * envelope).coerceIn(0.18f, 1f)
+        }
+    }
+
+    val pulseTransition = rememberInfiniteTransition(label = "wavePulse")
+    val pulsePhase by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2.0).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wavePhase"
+    )
+
+    var latestDragFraction by remember { mutableStateOf(progressFraction) }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .pointerInput(trackSeed) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    latestDragFraction = frac
+                    onScrubFinished(frac)
+                }
+            }
+            .pointerInput(trackSeed) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        latestDragFraction = frac
+                        onScrubFraction(frac)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        latestDragFraction = frac
+                        onScrubFraction(frac)
+                    },
+                    onDragEnd = {
+                        onScrubFinished(latestDragFraction)
+                    },
+                    onDragCancel = {
+                        onScrubFinished(latestDragFraction)
+                    }
+                )
+            }
+            .testTag("player_waveform_scrubber")
+    ) {
+        val gap = 3.dp.toPx()
+        val totalGap = gap * (barCount - 1)
+        val barWidth = ((size.width - totalGap) / barCount).coerceAtLeast(2.dp.toPx())
+        val maxBarHeight = size.height * 0.88f
+        val centerY = size.height / 2f
+        val activeBarIndex = (progressFraction * barCount).toInt().coerceIn(0, barCount - 1)
+
+        for (i in 0 until barCount) {
+            val played = (i.toFloat() / barCount.toFloat()) <= progressFraction
+            val liveBoost = if (isPlaying && abs(i - activeBarIndex) <= 2) {
+                0.10f * sin(pulsePhase + i * 0.7f)
+            } else 0f
+            val h = (maxBarHeight * (amplitudes[i] + liveBoost).coerceIn(0.16f, 1f))
+            val x = i * (barWidth + gap)
+            val y = centerY - h / 2f
+            val barColor = if (played) activeColor else inactiveColor
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(x, y),
+                size = Size(barWidth, h),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+/**
+ * Synced `.lrc` and plain lyrics viewer inside the Full Player with auto-scrolling active line
+ * highlight and tap-to-seek timestamp jumping.
+ */
+@Composable
+fun SyncedLyricsPanel(
+    rawLyrics: String?,
+    positionMs: Long,
+    accentColor: Color,
+    canSaveForSong: Boolean,
+    onSeekTo: (Long) -> Unit,
+    onPickLrcFile: () -> Unit,
+    onOpenEditor: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTewwColors.current
+    val parsed = remember(rawLyrics) { LyricsParser.parse(rawLyrics) }
+    val activeIdx = remember(parsed, positionMs) {
+        if (parsed.isSynced) LyricsParser.findActiveLineIndex(parsed.lines, positionMs) else -1
+    }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeIdx) {
+        if (activeIdx >= 0 && parsed.isSynced) {
+            listState.animateScrollToItem(index = (activeIdx - 2).coerceAtLeast(0))
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(32.dp))
+            .background(c.card.copy(alpha = 0.88f))
+            .border(1.dp, c.border, RoundedCornerShape(32.dp))
+            .padding(18.dp)
+            .testTag("player_lyrics_panel")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (parsed.isSynced) "SYNCED LYRICS (.LRC)" else "LYRICS",
+                style = MaterialTheme.typography.labelSmall,
+                color = accentColor
+            )
+            if (canSaveForSong) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.segmentedBg)
+                            .clickable(onClick = onPickLrcFile)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("lyrics_pick_file_button")
+                    ) {
+                        Text(
+                            text = "Import .lrc",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.text
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.softTint)
+                            .clickable(onClick = onOpenEditor)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("lyrics_edit_button")
+                    ) {
+                        Text(
+                            text = if (parsed.lines.isEmpty()) "Add" else "Edit",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (parsed.lines.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "No lyrics added yet",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = c.text
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (canSaveForSong) {
+                            "Import a timestamped .lrc file or paste lyrics to follow along and tap lines to seek."
+                        } else {
+                            "Download this song to your offline library to save synced .lrc lyrics."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.muted,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                itemsIndexed(parsed.lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { index, line ->
+                    val isActive = parsed.isSynced && index == activeIdx
+                    val textColor by animateColorAsState(
+                        targetValue = when {
+                            isActive -> c.text
+                            parsed.isSynced && index < activeIdx -> c.muted.copy(alpha = 0.55f)
+                            parsed.isSynced -> c.muted.copy(alpha = 0.80f)
+                            else -> c.text
+                        },
+                        animationSpec = tween(220),
+                        label = "lyricColor"
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isActive) accentColor.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable(enabled = line.timeMs != null) {
+                                line.timeMs?.let(onSeekTo)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = line.text,
+                            style = if (isActive) {
+                                MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else {
+                                MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp)
+                            },
+                            color = textColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (line.timeMs != null && isActive) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = formatDurationMs(line.timeMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accentColor
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LyricsEditorDialog(
+    initialLyrics: String,
+    songTitle: String,
+    onPickLrcFile: () -> Unit,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    var text by remember(initialLyrics) { mutableStateOf(initialLyrics) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Column {
+                Text(
+                    text = "Lyrics (.lrc or text)",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.text
+                )
+                Text(
+                    text = songTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EditorialSecondaryButton(
+                    text = "Choose .lrc or .txt file",
+                    onClick = onPickLrcFile,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = {
+                        Text(
+                            text = "[00:12.50] Paste synced .lrc lines or plain lyrics...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    },
+                    minLines = 6,
+                    maxLines = 10,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_editor_input"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        cursorColor = c.accent
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            EditorialPrimaryButton(
+                text = "Save Lyrics",
+                onClick = { onSave(text) },
+                modifier = Modifier.testTag("lyrics_save_button")
+            )
+        },
+        dismissButton = {
+            EditorialSecondaryButton(
+                text = "Cancel",
+                onClick = onDismiss
+            )
+        }
+    )
+}
+
+/**
+ * In-app 5-band Equalizer and Bass Boost bottom sheet backed by native Android DSP effects.
+ */
+@Composable
+fun EqualizerBottomSheet(
+    eqSettings: EqSettings,
+    hardwareInfo: EqHardwareInfo,
+    onUpdateEq: (EqSettings) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    val minMb = hardwareInfo.minLevelMb.coerceAtMost(-600)
+    val maxMb = hardwareInfo.maxLevelMb.coerceAtLeast(600)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f))
+            .clickable(onClick = onDismiss)
+            .testTag("equalizer_bottom_sheet"),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = false, onClick = {}),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = c.card,
+            border = BorderStroke(1.dp, c.border)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(c.border)
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "5-Band Equalizer",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = c.text
+                        )
+                        Text(
+                            text = if (hardwareInfo.isAttached) {
+                                "Live DSP active on audio output"
+                            } else {
+                                "Applies automatically when playback starts"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    EditorialSwitch(
+                        checked = eqSettings.enabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateEq(eqSettings.copy(enabled = enabled))
+                        },
+                        modifier = Modifier.testTag("eq_master_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Presets row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TEWW_EQ_PRESETS.forEach { preset ->
+                        val active = eqSettings.presetName == preset.name
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) c.accent else c.segmentedBg)
+                                .clickable {
+                                    onUpdateEq(
+                                        EqSettings(
+                                            enabled = true,
+                                            presetName = preset.name,
+                                            bandLevelsMb = preset.bandLevelsMb,
+                                            bassBoostStrength = preset.bassBoostStrength
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .testTag("eq_preset_${preset.name.lowercase().replace(' ', '_')}")
+                        ) {
+                            Text(
+                                text = preset.name,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (active) c.onAccent else c.text
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 5-band sliders
+                for (bandIdx in 0 until 5) {
+                    val label = hardwareInfo.bandLabels.getOrElse(bandIdx) { "Band ${bandIdx + 1}" }
+                    val levelMb = (eqSettings.bandLevelsMb.getOrNull(bandIdx) ?: 0).coerceIn(minMb, maxMb)
+                    val db = levelMb / 100f
+                    val dbText = if (db >= 0f) "+${String.format(java.util.Locale.US, "%.1f", db)} dB"
+                    else "${String.format(java.util.Locale.US, "%.1f", db)} dB"
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.text,
+                            modifier = Modifier.width(56.dp)
+                        )
+                        Slider(
+                            value = levelMb.toFloat(),
+                            onValueChange = { raw ->
+                                val nextBands = eqSettings.bandLevelsMb.toMutableList()
+                                while (nextBands.size < 5) nextBands.add(0)
+                                nextBands[bandIdx] = raw.roundToInt()
+                                onUpdateEq(
+                                    eqSettings.copy(
+                                        enabled = true,
+                                        presetName = "Custom",
+                                        bandLevelsMb = nextBands
+                                    )
+                                )
+                            },
+                            valueRange = minMb.toFloat()..maxMb.toFloat(),
+                            enabled = eqSettings.enabled,
+                            colors = SliderDefaults.colors(
+                                thumbColor = c.accent,
+                                activeTrackColor = c.accent,
+                                inactiveTrackColor = c.segmentedBg
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = dbText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (eqSettings.enabled) c.accent else c.muted,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(60.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Bass Boost slider
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Bass",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.accentSecondary,
+                        modifier = Modifier.width(56.dp)
+                    )
+                    Slider(
+                        value = eqSettings.bassBoostStrength.toFloat(),
+                        onValueChange = { raw ->
+                            onUpdateEq(
+                                eqSettings.copy(
+                                    enabled = true,
+                                    presetName = "Custom",
+                                    bassBoostStrength = raw.roundToInt().coerceIn(0, 1000)
+                                )
+                            )
+                        },
+                        valueRange = 0f..1000f,
+                        enabled = eqSettings.enabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = c.accentSecondary,
+                            activeTrackColor = c.accentSecondary,
+                            inactiveTrackColor = c.segmentedBg
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("eq_bass_slider")
+                    )
+                    Text(
+                        text = "${(eqSettings.bassBoostStrength / 10)}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (eqSettings.enabled) c.accentSecondary else c.muted,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(60.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EditorialSecondaryButton(
+                        text = "Reset Flat",
+                        onClick = {
+                            onUpdateEq(
+                                EqSettings(
+                                    enabled = eqSettings.enabled,
+                                    presetName = "Flat",
+                                    bandLevelsMb = listOf(0, 0, 0, 0, 0),
+                                    bassBoostStrength = 0
+                                )
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    EditorialPrimaryButton(
+                        text = "Done",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}

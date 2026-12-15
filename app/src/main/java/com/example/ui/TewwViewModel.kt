@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.AudioFileImporter
+import com.example.data.EqSettings
 import com.example.data.LibraryRepository
 import com.example.data.SelfHostedServerType
 import com.example.data.SettingsDataStore
@@ -23,16 +24,21 @@ import com.example.network.GitHubReleaseItem
 import com.example.network.GitHubUpdateChecker
 import com.example.network.LinkImportService
 import com.example.network.LinkInspectResult
+import com.example.network.OpenCatalogProvider
+import com.example.network.OpenCatalogResult
+import com.example.network.OpenCatalogTrack
+import com.example.network.OpenMusicCatalogService
 import com.example.network.ReleasesListResult
 import com.example.network.ResolvedLinkPreview
-import com.example.network.StartApkDownloadOutcome
 import com.example.network.SelfHostedServerClient
 import com.example.network.ServerAlbum
 import com.example.network.ServerLibrarySnapshot
 import com.example.network.ServerResult
 import com.example.network.ServerTrack
+import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
+import com.example.playback.TewwAudioEffectsEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,8 +64,17 @@ enum class ProfileSubScreen {
     SELF_HOSTED
 }
 
-enum class SearchSubTab { LINK, YOUTUBE }
+enum class SearchSubTab { OPEN_MUSIC, LINK, YOUTUBE }
 enum class LibrarySubTab { ALL, LIKED, RECENT, LISTS }
+
+data class OpenCatalogUiState(
+    val provider: OpenCatalogProvider = OpenCatalogProvider.AUDIUS,
+    val selectedGenre: String = "All",
+    val isLoading: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
+    val tracks: List<OpenCatalogTrack> = emptyList(),
+    val errorMessage: String? = null
+)
 
 enum class LibrarySortOrder(val label: String) {
     NEWEST("Newest"),
@@ -113,6 +128,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = LibraryRepository(database.tewwDao(), importer)
     private val settingsStore = SettingsDataStore(application)
     private val linkImportService = LinkImportService()
+    private val openCatalogService = OpenMusicCatalogService()
     private val downloadEngine = DownloadManagerEngine(repository, viewModelScope)
     private val selfHostedClient = SelfHostedServerClient()
     private val updateChecker = GitHubUpdateChecker()
@@ -148,6 +164,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     val playbackState: StateFlow<PlaybackUiState> = playerController.state
     val apkDownloadStates: StateFlow<Map<String, ApkDownloadState>> = apkUpdateDownloader.states
+    val eqHardwareInfo: StateFlow<EqHardwareInfo> = TewwAudioEffectsEngine.hardwareInfo
 
     private val _selectedTab = MutableStateFlow(TewwTab.HOME)
     val selectedTab: StateFlow<TewwTab> = _selectedTab.asStateFlow()
@@ -155,8 +172,11 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val _profileSubScreen = MutableStateFlow(ProfileSubScreen.NONE)
     val profileSubScreen: StateFlow<ProfileSubScreen> = _profileSubScreen.asStateFlow()
 
-    private val _searchSubTab = MutableStateFlow(SearchSubTab.LINK)
+    private val _searchSubTab = MutableStateFlow(SearchSubTab.OPEN_MUSIC)
     val searchSubTab: StateFlow<SearchSubTab> = _searchSubTab.asStateFlow()
+
+    private val _openCatalogState = MutableStateFlow(OpenCatalogUiState())
+    val openCatalogState: StateFlow<OpenCatalogUiState> = _openCatalogState.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -220,6 +240,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         if (tab != TewwTab.PROFILE) {
             _profileSubScreen.value = ProfileSubScreen.NONE
         }
+        if (tab == TewwTab.SEARCH && _searchSubTab.value == SearchSubTab.OPEN_MUSIC && !_openCatalogState.value.hasLoadedOnce) {
+            loadOpenCatalog(force = false)
+        }
         if (tab == TewwTab.PROFILE) {
             refreshStorageFootprint()
             if (!_releasesState.value.hasLoadedOnce) {
@@ -249,6 +272,95 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSearchSubTab(subTab: SearchSubTab) {
         _searchSubTab.value = subTab
+        if (subTab == SearchSubTab.OPEN_MUSIC && !_openCatalogState.value.hasLoadedOnce) {
+            loadOpenCatalog(force = false)
+        }
+    }
+
+    fun selectOpenCatalogProvider(provider: OpenCatalogProvider) {
+        if (_openCatalogState.value.provider == provider && _openCatalogState.value.hasLoadedOnce) return
+        _openCatalogState.update { it.copy(provider = provider) }
+        loadOpenCatalog(force = true)
+    }
+
+    fun selectOpenCatalogGenre(genre: String) {
+        _openCatalogState.update { it.copy(selectedGenre = genre) }
+        _searchQuery.value = ""
+        loadOpenCatalog(force = true)
+    }
+
+    fun searchOpenCatalog() {
+        loadOpenCatalog(force = true)
+    }
+
+    private fun loadOpenCatalog(force: Boolean) {
+        val current = _openCatalogState.value
+        if (current.isLoading) return
+        if (!force && current.hasLoadedOnce) return
+        val q = _searchQuery.value.trim()
+        viewModelScope.launch {
+            _openCatalogState.update { it.copy(isLoading = true, errorMessage = null) }
+            val result = if (q.isNotEmpty()) {
+                openCatalogService.searchTracks(current.provider, q)
+            } else {
+                openCatalogService.fetchTrending(current.provider, current.selectedGenre)
+            }
+            when (result) {
+                is OpenCatalogResult.Success -> _openCatalogState.update {
+                    it.copy(
+                        isLoading = false,
+                        hasLoadedOnce = true,
+                        tracks = result.tracks,
+                        errorMessage = null
+                    )
+                }
+                is OpenCatalogResult.Error -> _openCatalogState.update {
+                    it.copy(
+                        isLoading = false,
+                        hasLoadedOnce = true,
+                        errorMessage = result.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun streamOpenCatalogTrack(list: List<OpenCatalogTrack>, track: OpenCatalogTrack) {
+        val queue = list.mapIndexed { idx, item ->
+            SongEntity(
+                id = -(idx + 500L),
+                title = item.title,
+                artist = item.artist,
+                album = item.provider.label,
+                durationMs = item.durationMs,
+                hue = item.hue,
+                filePath = item.streamUrl,
+                artworkPath = item.artworkUrl,
+                sourceUrl = item.streamUrl,
+                formatLabel = item.formatLabel
+            )
+        }
+        val startIndex = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        playerController.playQueue(queue, startIndex)
+        _isNowPlayingOpen.value = true
+    }
+
+    fun downloadOpenCatalogTrack(track: OpenCatalogTrack) {
+        _snackbarMessage.value = "Downloading \"${track.title}\" to offline library..."
+        downloadEngine.enqueueDownload(
+            title = track.title,
+            artist = track.artist,
+            sourceUrl = track.downloadUrl,
+            artworkUrl = track.artworkUrl,
+            qualityLabel = track.formatLabel,
+            onCompleted = { saved ->
+                refreshStorageFootprint()
+                _snackbarMessage.value = "Downloaded \"${saved.title}\" — ready offline"
+            },
+            onError = { err ->
+                _snackbarMessage.value = "Download failed: $err"
+            }
+        )
     }
 
     fun updateSearchQuery(query: String) {
@@ -562,6 +674,21 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveSongLyrics(songId: Long, lyrics: String) {
+        if (songId <= 0L) return
+        viewModelScope.launch {
+            repository.updateSongLyrics(songId, lyrics)
+            _snackbarMessage.value = if (lyrics.isBlank()) "Cleared lyrics" else "Saved synced lyrics"
+        }
+    }
+
+    fun updateEqSettings(eq: EqSettings) {
+        TewwAudioEffectsEngine.applySettings(eq)
+        viewModelScope.launch {
+            settingsStore.saveEqSettings(eq)
+        }
+    }
+
     fun createPlaylist(name: String) {
         val clean = name.trim()
         if (clean.isEmpty()) return
@@ -722,20 +849,23 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadReleaseApk(
         release: GitHubReleaseItem,
-        onFallbackBrowser: (String) -> Unit
+        onReadyToInstall: (ApkDownloadState.ReadyToInstall) -> Unit
     ) {
-        when (val outcome = apkUpdateDownloader.startDownload(release)) {
-            is StartApkDownloadOutcome.Started -> {
-                _snackbarMessage.value = "Downloading ${outcome.fileName} to Downloads..."
+        _snackbarMessage.value = "Downloading TEWW Music ${release.tagName}..."
+        apkUpdateDownloader.startDownload(
+            release = release,
+            onReadyToInstall = { ready ->
+                _snackbarMessage.value = if (ready.sha256Verified) {
+                    "SHA-256 verified! Ready to install ${release.tagName}"
+                } else {
+                    "Downloaded ${release.tagName} — ready to install"
+                }
+                onReadyToInstall(ready)
+            },
+            onError = { err ->
+                _snackbarMessage.value = err
             }
-            is StartApkDownloadOutcome.FallbackToBrowser -> {
-                _snackbarMessage.value = "Opening APK download in browser..."
-                onFallbackBrowser(outcome.url)
-            }
-            is StartApkDownloadOutcome.Rejected -> {
-                _snackbarMessage.value = outcome.message
-            }
-        }
+        )
     }
 
     fun cancelReleaseApkDownload(tagName: String) {

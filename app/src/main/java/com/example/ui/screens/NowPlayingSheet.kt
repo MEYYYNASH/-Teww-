@@ -3,6 +3,16 @@ package com.example.ui.screens
 import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,8 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,7 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -49,12 +60,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import com.example.data.EqSettings
 import com.example.data.local.SongEntity
+import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.ChevronDownIcon
 import com.example.ui.components.CoverArtThumb
+import com.example.ui.components.EqualizerBottomSheet
 import com.example.ui.components.EqualizerIcon
 import com.example.ui.components.HeartIcon
+import com.example.ui.components.LyricsEditorDialog
 import com.example.ui.components.PauseIcon
 import com.example.ui.components.PlayIcon
 import com.example.ui.components.QueueBottomSheet
@@ -64,22 +79,27 @@ import com.example.ui.components.ShuffleIcon
 import com.example.ui.components.SkipNextIcon
 import com.example.ui.components.SkipPrevIcon
 import com.example.ui.components.SleepTimerDialog
+import com.example.ui.components.SyncedLyricsPanel
 import com.example.ui.components.TimerIcon
+import com.example.ui.components.WaveformScrubber
 import com.example.ui.components.formatDurationMs
+import com.example.ui.components.rememberArtworkGlowPalette
 import com.example.ui.theme.LocalTewwColors
-import com.example.ui.theme.dynamicPlayerBackdrop
 
 private val SPEED_STEPS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
 /**
- * Full-screen slide-up player with dynamic cover-matched ambient gradient background,
- * Shuffle, Repeat, Queue view, Sleep Timer, Playback Speed, and System Equalizer launcher.
+ * Full-screen slide-up player with dynamic album-art color glow, interactive Canvas waveform
+ * scrubber, synced `.lrc` lyrics viewer, built-in 5-band Equalizer & Bass Boost sheet,
+ * Shuffle, Repeat, Queue view, Sleep Timer, and Playback Speed.
  */
 @Composable
 fun NowPlayingSheet(
     playbackState: PlaybackUiState,
     keepScreenAwake: Boolean,
     sleepTimerSeconds: Int?,
+    eqSettings: EqSettings,
+    eqHardwareInfo: EqHardwareInfo,
     onClose: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -91,7 +111,9 @@ fun NowPlayingSheet(
     onSelectQueueIndex: (Int) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSetSleepTimer: (Int) -> Unit,
-    onOpenEqualizer: () -> Unit
+    onUpdateEqSettings: (EqSettings) -> Unit,
+    onSaveSongLyrics: (Long, String) -> Unit,
+    onPickLrcFileForSong: (Long) -> Unit
 ) {
     val song = playbackState.currentSong ?: return
     val c = LocalTewwColors.current
@@ -99,11 +121,17 @@ fun NowPlayingSheet(
 
     var showQueueSheet by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
+    var showEqSheet by remember { mutableStateOf(false) }
+    var showLyricsView by remember(song.id) { mutableStateOf(false) }
+    var showLyricsEditor by remember { mutableStateOf(false) }
 
     BackHandler(onBack = {
         when {
+            showLyricsEditor -> showLyricsEditor = false
+            showEqSheet -> showEqSheet = false
             showQueueSheet -> showQueueSheet = false
             showTimerDialog -> showTimerDialog = false
+            showLyricsView -> showLyricsView = false
             else -> onClose()
         }
     })
@@ -118,8 +146,29 @@ fun NowPlayingSheet(
         }
     }
 
-    val backdropColors = remember(song.hue, c.bg, c.isDark) {
-        dynamicPlayerBackdrop(song.hue, c.bg, c.isDark)
+    val glowPalette = rememberArtworkGlowPalette(
+        artworkPath = song.artworkPath,
+        fallbackHue = song.hue,
+        isDark = c.isDark
+    )
+
+    val auraTransition = rememberInfiniteTransition(label = "auraBreath")
+    val auraScale by auraTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(4200, easing = EaseInOutSine),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "auraScale"
+    )
+
+    val backdropColors = remember(glowPalette, c.bg, c.isDark) {
+        listOf(
+            glowPalette.primaryGlow.copy(alpha = if (c.isDark) 0.28f else 0.16f),
+            glowPalette.secondaryGlow.copy(alpha = if (c.isDark) 0.12f else 0.08f),
+            c.bg
+        )
     }
 
     val totalMs = playbackState.durationMs.coerceAtLeast(song.durationMs).coerceAtLeast(1L)
@@ -191,7 +240,7 @@ fun NowPlayingSheet(
                         Text(
                             text = if (song.id < 0L) "STREAM \u00B7 ${song.formatLabel}" else "OFFLINE \u00B7 ${song.formatLabel}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = c.accent
+                            color = glowPalette.primaryGlow
                         )
                     }
                 }
@@ -212,25 +261,59 @@ fun NowPlayingSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Large square cover (32dp radius)
+            // Cover Art with Dynamic Ambient Glow OR Synced Lyrics Panel
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 330.dp)
                     .aspectRatio(1f)
+                    .drawBehind {
+                        val radius = (size.minDimension * 0.72f) * if (playbackState.isPlaying) auraScale else 0.96f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    glowPalette.primaryGlow.copy(alpha = if (c.isDark) 0.44f else 0.24f),
+                                    glowPalette.secondaryGlow.copy(alpha = if (c.isDark) 0.18f else 0.10f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.52f),
+                                radius = radius
+                            ),
+                            radius = radius,
+                            center = Offset(size.width * 0.5f, size.height * 0.52f)
+                        )
+                    }
             ) {
-                CoverArtThumb(
-                    artworkPath = song.artworkPath,
-                    hue = song.hue,
-                    size = 330.dp,
-                    cornerRadius = 32.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
+                AnimatedContent(
+                    targetState = showLyricsView,
+                    transitionSpec = { fadeIn(tween(220)).togetherWith(fadeOut(tween(180))) },
+                    label = "coverLyricsToggle"
+                ) { lyricsMode ->
+                    if (lyricsMode) {
+                        SyncedLyricsPanel(
+                            rawLyrics = song.lyricsText,
+                            positionMs = playbackState.positionMs,
+                            accentColor = glowPalette.primaryGlow,
+                            canSaveForSong = song.id > 0L,
+                            onSeekTo = onSeekTo,
+                            onPickLrcFile = { onPickLrcFileForSong(song.id) },
+                            onOpenEditor = { showLyricsEditor = true }
+                        )
+                    } else {
+                        CoverArtThumb(
+                            artworkPath = song.artworkPath,
+                            hue = song.hue,
+                            size = 330.dp,
+                            cornerRadius = 32.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             // Serif title, muted artist below, and heart button
             Row(
@@ -279,33 +362,31 @@ fun NowPlayingSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Seek slider with elapsed / total times
-            Slider(
-                value = sliderFraction,
-                onValueChange = { value ->
+            // Interactive Canvas Waveform Scrubber
+            WaveformScrubber(
+                trackSeed = "${song.id}_${song.title}_${song.artist}",
+                progressFraction = sliderFraction,
+                isPlaying = playbackState.isPlaying,
+                activeColor = glowPalette.primaryGlow,
+                inactiveColor = c.segmentedBg,
+                onScrubFraction = { frac ->
                     isScrubbing = true
-                    scrubFraction = value.coerceIn(0f, 1f)
+                    scrubFraction = frac
                 },
-                onValueChangeFinished = {
+                onScrubFinished = { frac ->
                     isScrubbing = false
-                    onSeekTo((scrubFraction * totalMs).toLong())
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = c.accent,
-                    activeTrackColor = c.accent,
-                    inactiveTrackColor = c.segmentedBg
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("player_seek_slider")
+                    onSeekTo((frac * totalMs).toLong())
+                }
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
@@ -419,13 +500,32 @@ fun NowPlayingSheet(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Player Utility Pills: Speed | Sleep Timer | Equalizer
+            // Player Utility Pills: Lyrics | EQ | Speed | Sleep Timer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Playback Speed pill
+                PlayerToolPill(
+                    label = if (showLyricsView) "Cover" else "Lyrics",
+                    active = showLyricsView || !song.lyricsText.isNullOrBlank(),
+                    onClick = { showLyricsView = !showLyricsView },
+                    testTag = "player_lyrics_button"
+                )
+
+                PlayerToolPill(
+                    label = if (eqSettings.enabled) "EQ · ${eqSettings.presetName}" else "EQ",
+                    active = eqSettings.enabled,
+                    leadingIcon = {
+                        EqualizerIcon(
+                            tint = if (eqSettings.enabled) c.accent else c.muted,
+                            size = 15.dp
+                        )
+                    },
+                    onClick = { showEqSheet = true },
+                    testTag = "player_eq_button"
+                )
+
                 PlayerToolPill(
                     label = speedLabel,
                     active = playbackState.playbackSpeed != 1.0f,
@@ -437,7 +537,6 @@ fun NowPlayingSheet(
                     testTag = "player_speed_button"
                 )
 
-                // Sleep Timer pill
                 val timerLabel = if (sleepTimerSeconds != null) {
                     val m = sleepTimerSeconds / 60
                     val s = sleepTimerSeconds % 60
@@ -456,15 +555,6 @@ fun NowPlayingSheet(
                     onClick = { showTimerDialog = true },
                     testTag = "player_timer_button"
                 )
-
-                // System Equalizer pill
-                PlayerToolPill(
-                    label = "EQ",
-                    active = false,
-                    leadingIcon = { EqualizerIcon(tint = c.muted, size = 15.dp) },
-                    onClick = onOpenEqualizer,
-                    testTag = "player_eq_button"
-                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -478,6 +568,15 @@ fun NowPlayingSheet(
                 onDismiss = { showQueueSheet = false }
             )
         }
+
+        if (showEqSheet) {
+            EqualizerBottomSheet(
+                eqSettings = eqSettings,
+                hardwareInfo = eqHardwareInfo,
+                onUpdateEq = onUpdateEqSettings,
+                onDismiss = { showEqSheet = false }
+            )
+        }
     }
 
     if (showTimerDialog) {
@@ -485,6 +584,22 @@ fun NowPlayingSheet(
             remainingSeconds = sleepTimerSeconds,
             onSelectMinutes = onSetSleepTimer,
             onDismiss = { showTimerDialog = false }
+        )
+    }
+
+    if (showLyricsEditor && song.id > 0L) {
+        LyricsEditorDialog(
+            initialLyrics = song.lyricsText.orEmpty(),
+            songTitle = song.title,
+            onPickLrcFile = {
+                showLyricsEditor = false
+                onPickLrcFileForSong(song.id)
+            },
+            onSave = { updated ->
+                onSaveSongLyrics(song.id, updated)
+                showLyricsEditor = false
+            },
+            onDismiss = { showLyricsEditor = false }
         )
     }
 }
@@ -504,10 +619,10 @@ private fun PlayerToolPill(
             .background(if (active) c.softTint else c.card.copy(alpha = 0.72f))
             .border(1.dp, if (active) c.accent else c.border, CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         if (leadingIcon != null) leadingIcon()
         Text(
@@ -515,7 +630,9 @@ private fun PlayerToolPill(
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = if (active) c.accent else c.text
+            color = if (active) c.accent else c.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

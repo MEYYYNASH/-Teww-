@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +65,12 @@ import com.example.ui.components.TimerIcon
 import com.example.ui.components.TrashIcon
 import com.example.ui.theme.LocalTewwColors
 
+private enum class SmartPlaylistKind(val title: String, val subtitle: String) {
+    MOST_PLAYED("Most Played", "Your top repeated tracks"),
+    RECENTLY_ADDED("Recently Added", "Latest imports & downloads"),
+    LOSSLESS("Lossless Audio", "FLAC, WAV & ALAC files")
+}
+
 @Composable
 fun LibraryScreen(
     songs: List<SongEntity>,
@@ -93,12 +102,29 @@ fun LibraryScreen(
     onSearchYouTube: (String) -> Unit
 ) {
     val c = LocalTewwColors.current
+    var openSmartPlaylist by remember(subTab) { mutableStateOf<SmartPlaylistKind?>(null) }
     val openPlaylist = remember(playlists, openPlaylistId) {
         playlists.firstOrNull { it.id == openPlaylistId }
     }
 
-    if (subTab == LibrarySubTab.LISTS && openPlaylist != null) {
-        BackHandler { onOpenPlaylist(null) }
+    if (subTab == LibrarySubTab.LISTS && (openPlaylist != null || openSmartPlaylist != null)) {
+        BackHandler {
+            if (openSmartPlaylist != null) openSmartPlaylist = null
+            else onOpenPlaylist(null)
+        }
+    }
+
+    val mostPlayedSongs = remember(songs) {
+        songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount }.take(30)
+    }
+    val recentlyAddedSongs = remember(songs) {
+        songs.sortedByDescending { it.createdAt }.take(30)
+    }
+    val losslessSongs = remember(songs) {
+        songs.filter {
+            val fmt = it.formatLabel.uppercase()
+            fmt == "FLAC" || fmt == "WAV" || fmt == "ALAC" || fmt == "AIFF"
+        }
     }
 
     val songsById = remember(songs) { songs.associateBy { it.id } }
@@ -448,7 +474,133 @@ fun LibraryScreen(
                             }
                         }
                     }
+                } else if (openSmartPlaylist != null) {
+                    val activeSmart = openSmartPlaylist!!
+                    val smartSongs = when (activeSmart) {
+                        SmartPlaylistKind.MOST_PLAYED -> mostPlayedSongs
+                        SmartPlaylistKind.RECENTLY_ADDED -> recentlyAddedSongs
+                        SmartPlaylistKind.LOSSLESS -> losslessSongs
+                    }
+
+                    item(key = "smart_playlist_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(c.card)
+                                    .border(1.dp, c.border, CircleShape)
+                                    .clickable { openSmartPlaylist = null }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ChevronLeftIcon(tint = c.text, size = 16.dp)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Lists",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.text
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeSmart.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = c.text
+                                )
+                                Text(
+                                    text = "${smartSongs.size} ${if (smartSongs.size == 1) "song" else "songs"} · Smart Playlist",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.accent
+                                )
+                            }
+                        }
+                    }
+
+                    if (smartSongs.isEmpty()) {
+                        item(key = "smart_playlist_empty") {
+                            LibraryEmptyStateCard(
+                                icon = { ListIcon(tint = c.accent, size = 26.dp) },
+                                heading = "No tracks here yet",
+                                body = when (activeSmart) {
+                                    SmartPlaylistKind.MOST_PLAYED -> "Play songs from your library and your top repeats will rank here automatically."
+                                    SmartPlaylistKind.RECENTLY_ADDED -> "Download from Open Music or import audio files to populate this list."
+                                    SmartPlaylistKind.LOSSLESS -> "Import FLAC or WAV audio files to see your lossless collection here."
+                                },
+                                footnote = "Smart Playlists update automatically offline."
+                            )
+                        }
+                    } else {
+                        items(smartSongs, key = { "smart_${activeSmart.name}_${it.id}" }) { song ->
+                            EditorialSongRow(
+                                song = song,
+                                isCurrent = currentSongId == song.id,
+                                onPlay = { onPlayFromQueue(smartSongs, song) },
+                                onToggleLike = { onToggleLike(song) },
+                                onRequestAddToList = { onRequestAddToList(song) },
+                                onRequestEditMetadata = { onRequestEditMetadata(song) },
+                                onRequestRemove = { onRequestRemoveSong(song) }
+                            )
+                        }
+                    }
                 } else {
+                    item(key = "smart_playlists_section") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "SMART PLAYLISTS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.accent,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val cards = listOf(
+                                    SmartPlaylistKind.MOST_PLAYED to mostPlayedSongs.size,
+                                    SmartPlaylistKind.RECENTLY_ADDED to recentlyAddedSongs.size,
+                                    SmartPlaylistKind.LOSSLESS to losslessSongs.size
+                                )
+                                items(cards, key = { it.first.name }) { (kind, count) ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(164.dp)
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .background(c.card)
+                                            .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                                            .clickable { openSmartPlaylist = kind }
+                                            .padding(16.dp)
+                                            .testTag("smart_playlist_${kind.name.lowercase()}")
+                                    ) {
+                                        Text(
+                                            text = kind.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = c.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "$count ${if (count == 1) "song" else "songs"}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = c.accent
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = kind.subtitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = c.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item(key = "lists_create_action") {
                         EditorialActionRow(
                             title = "Create a playlist",
