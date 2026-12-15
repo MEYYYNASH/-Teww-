@@ -53,7 +53,7 @@ jobs:
         id: ver
         run: |
           VERSION=$(grep -oP 'versionName\s*=\s*.*?"\K[0-9]+\.[0-9]+\.[0-9]+' app/build.gradle.kts | head -n 1)
-          VERSION="${VERSION:-2.2.0}"
+          VERSION="${VERSION:-2.3.0}"
           CODE=$((100 + GITHUB_RUN_NUMBER))
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
@@ -92,12 +92,12 @@ jobs:
           body: |
             Automated build of **TEWW Music ${{ steps.ver.outputs.tag }}** (build #${{ steps.ver.outputs.code }}, commit `${{ github.sha }}`).
 
-            ### What's New in v2.2.0
-            - **Direct In-App APK Install**: Checks Android's "Install unknown apps" permission, verifies `SHA256SUMS.txt`, and launches Android's Package Installer right inside TEWW Music
-            - **Free Open Music Downloads**: Search, stream, and download full open-licensed tracks directly inside TEWW Music via Audius Open & Open Archive
-            - **Built-in 5-Band Equalizer & Bass Boost**: Live native DSP effects with 6 presets
-            - **Pro Full Player**: Dynamic album-art color glow, interactive Canvas waveform scrubber, and synced `.lrc` lyrics viewer (tap any line to seek)
-            - **Smart Playlists**: Auto-updating Most Played, Recently Added, and Lossless Audio playlists
+            ### What's New in v2.3.0
+            - **Song Search Engine (NewPipeExtractor + OkHttp)**: Search YouTube & YouTube Music for full tracks and playlists with cleaned Title + Artist metadata, instant streaming preview, and one-tap downloads (zero API keys)
+            - **Universal Download-by-Link Importer**: Auto-detects YouTube, YouTube Music, Spotify, Apple Music, Deezer, SoundCloud, direct audio links, and pasted tracklists with quality chips, multi-select playlist downloads, and Save Playlist
+            - **512 KB Chunked Foreground Downloader**: OkHttp Range downloads with automatic 403/410 stream mirror failover, live progress notification bar (Pause / Resume / Cancel), concurrent queue, Wi-Fi-only guard, and duplicate detection
+            - **Scoped `Music/TEWW Music` Export**: Saves completed tracks cleanly via `MediaStore.Audio` (zero broad storage permissions) with verified duration & cached hi-res artwork
+            - **Fixed In-App APK Releases Updater**: Main-thread Package Installer dispatch, SSL redirects, live update progress notification, and automatic install resume after granting Unknown App Sources permission
 
             > Note: If upgrading from an older APK signed with a different key shows "App not installed as package conflicts with an existing package", uninstall the old TEWW Music app once and install this APK. Future updates from this repo use the same signing key and install directly over it.
           prerelease: false

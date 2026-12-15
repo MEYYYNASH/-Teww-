@@ -45,7 +45,8 @@ class LibraryRepository(
         fallbackTitle: String,
         sourceUrl: String,
         fallbackArtist: String = "Imported",
-        fallbackArtworkPath: String? = null
+        fallbackArtworkPath: String? = null,
+        verifiedDurationMs: Long = 0L
     ): SongEntity {
         val meta = importer.extractMetadata(
             file = file,
@@ -54,12 +55,13 @@ class LibraryRepository(
             saveArtwork = true
         )
         val resolvedArt = meta.artworkPath ?: fallbackArtworkPath
-        val ext = file.extension.uppercase().ifBlank { "MP3" }
+        val ext = file.extension.uppercase().ifBlank { "M4A" }
+        val resolvedDuration = if (meta.durationMs > 0L) meta.durationMs else verifiedDurationMs
         val entity = SongEntity(
             title = meta.title,
             artist = meta.artist,
             album = meta.album,
-            durationMs = meta.durationMs,
+            durationMs = resolvedDuration,
             hue = meta.hue,
             filePath = file.absolutePath,
             artworkPath = resolvedArt,

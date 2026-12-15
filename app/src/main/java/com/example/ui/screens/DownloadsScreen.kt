@@ -41,6 +41,7 @@ import com.example.data.local.DownloadStatus
 import com.example.ui.components.ChevronLeftIcon
 import com.example.ui.components.CloseIcon
 import com.example.ui.components.DownloadIcon
+import com.example.ui.components.EditorialSwitch
 import com.example.ui.components.PauseIcon
 import com.example.ui.components.PlayIcon
 import com.example.ui.components.TrashIcon
@@ -51,8 +52,12 @@ import com.example.ui.theme.LocalTewwColors
 fun DownloadsScreen(
     downloads: List<DownloadRecordEntity>,
     storageBytes: Long,
+    wifiOnlyDownloads: Boolean,
+    exportToMusicFolder: Boolean,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
+    onToggleWifiOnly: (Boolean) -> Unit,
+    onToggleExportToMusicFolder: (Boolean) -> Unit,
     onPause: (Long) -> Unit,
     onResume: (Long) -> Unit,
     onCancel: (Long) -> Unit,
@@ -175,6 +180,66 @@ fun DownloadsScreen(
                         text = if (activeCount > 0) "$activeCount active" else "${downloads.size} total",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = c.accent
+                    )
+                }
+            }
+        }
+
+        // Wi-Fi only & MediaStore Music/TEWW Music export switches
+        item(key = "downloads_guards_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(c.card)
+                    .border(1.dp, c.border, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Save to Music/TEWW Music",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text
+                        )
+                        Text(
+                            text = "Export downloaded audio via Android MediaStore (zero broad permissions)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    EditorialSwitch(
+                        checked = exportToMusicFolder,
+                        onCheckedChange = onToggleExportToMusicFolder,
+                        modifier = Modifier.testTag("downloads_export_music_switch")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Wi-Fi only downloads",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text
+                        )
+                        Text(
+                            text = "Pause new transfers automatically on cellular data",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    EditorialSwitch(
+                        checked = wifiOnlyDownloads,
+                        onCheckedChange = onToggleWifiOnly,
+                        modifier = Modifier.testTag("downloads_wifi_only_switch")
                     )
                 }
             }

@@ -4,8 +4,11 @@ import com.example.data.AudioFileImporter
 import com.example.data.LyricsParser
 import com.example.data.TracklistParser
 import com.example.network.ApkUpdateDownloader
+import com.example.network.DownloadManagerEngine
 import com.example.network.GitHubUpdateChecker
 import com.example.network.LinkImportService
+import com.example.network.NewPipeMusicEngine
+import com.example.network.StreamHeaderRegistry
 import com.example.network.StreamingProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -93,6 +96,63 @@ class ExampleUnitTest {
             LinkImportService.extractAppleMusicId("https://music.apple.com/us/album/example/1440857781")
         )
         assertNull(LinkImportService.extractAppleMusicId("https://music.apple.com/us/browse"))
+    }
+
+    @Test
+    fun spotifyAndCloudUrlHelpersNormalizeCorrectly() {
+        assertEquals(
+            "4cOdK2wGLETKBW3PvgPWqT",
+            LinkImportService.extractSpotifyId("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=12345")
+        )
+        assertEquals(
+            "37i9dQZF1DXcBWIGoYBM5M",
+            LinkImportService.extractSpotifyId("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+        )
+        assertEquals(
+            "https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOpQrStUv",
+            LinkImportService.normalizeCloudDownloadUrl("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/view?usp=sharing")
+        )
+        assertEquals(
+            "https://www.dropbox.com/s/abc123/song.mp3?dl=1",
+            LinkImportService.normalizeCloudDownloadUrl("https://www.dropbox.com/s/abc123/song.mp3?dl=0")
+        )
+    }
+
+    @Test
+    fun newPipeTitleCleanerStripsNoiseAndExtractsArtist() {
+        val (title1, artist1) = NewPipeMusicEngine.cleanTrackMetadata(
+            "The Weeknd - Blinding Lights (Official Video) [4K]",
+            "TheWeekndVEVO"
+        )
+        assertEquals("Blinding Lights", title1)
+        assertEquals("The Weeknd", artist1)
+
+        val (title2, artist2) = NewPipeMusicEngine.cleanTrackMetadata(
+            "Time to Rise (Lyrics)",
+            "VannDa - Topic"
+        )
+        assertEquals("Time to Rise", title2)
+        assertEquals("VannDa", artist2)
+
+        assertEquals(
+            NewPipeMusicEngine.normalizeDuplicateKey("Blinding Lights!", "The Weeknd"),
+            NewPipeMusicEngine.normalizeDuplicateKey("blinding lights", "the weeknd")
+        )
+    }
+
+    @Test
+    fun chunkedDownloaderContentRangeAndHeaderRegistryWork() {
+        assertEquals(4_194_304L, DownloadManagerEngine.parseContentRangeTotal("bytes 0-524287/4194304"))
+        assertEquals(0L, DownloadManagerEngine.parseContentRangeTotal("bytes 0-524287/*"))
+        assertEquals(512L * 1024L, DownloadManagerEngine.CHUNK_SIZE_BYTES)
+
+        val testUrl = "https://rr1---sn-example.googlevideo.com/videoplayback?id=abc"
+        StreamHeaderRegistry.register(testUrl, "Custom-Agent/1.0")
+        assertEquals("Custom-Agent/1.0", StreamHeaderRegistry.getUserAgent(testUrl))
+        assertEquals(
+            StreamHeaderRegistry.DEFAULT_USER_AGENT,
+            StreamHeaderRegistry.getUserAgent("https://unregistered.example.com/audio.m4a")
+        )
     }
 
     @Test

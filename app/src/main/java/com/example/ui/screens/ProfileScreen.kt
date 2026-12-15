@@ -57,6 +57,8 @@ fun ProfileScreen(
     onScanFolder: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
     onToggleSaveCopy: (Boolean) -> Unit,
+    onToggleExportToMusicFolder: (Boolean) -> Unit,
+    onToggleWifiOnlyDownloads: (Boolean) -> Unit,
     onReplaySplash: () -> Unit,
     onOpenLicenses: () -> Unit,
     onRequestClearLibrary: () -> Unit
@@ -287,11 +289,23 @@ fun ProfileScreen(
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 ProfileToggleRow(
-                    title = "Save downloaded audio",
-                    subtitle = "Automatically add direct downloads to offline library",
-                    checked = preferences.saveCopyToLibrary,
-                    onCheckedChange = onToggleSaveCopy,
-                    switchTag = "settings_save_copy_switch"
+                    title = "Save to Music/TEWW Music",
+                    subtitle = "Export downloaded tracks to your phone's Music folder via MediaStore",
+                    checked = preferences.exportToMusicFolder,
+                    onCheckedChange = onToggleExportToMusicFolder,
+                    switchTag = "settings_export_music_switch"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ProfileToggleRow(
+                    title = "Wi-Fi only downloads",
+                    subtitle = "Prevent audio downloads over cellular data",
+                    checked = preferences.wifiOnlyDownloads,
+                    onCheckedChange = onToggleWifiOnlyDownloads,
+                    switchTag = "settings_wifi_only_switch"
                 )
                 HorizontalDivider(
                     color = c.border,

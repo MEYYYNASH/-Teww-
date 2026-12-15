@@ -19,8 +19,8 @@ android {
     applicationId = APP_ID
     minSdk = 24
     targetSdk = 36
-    versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 6
-    versionName = System.getenv("VERSION_NAME") ?: "2.2.0"
+    versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 7
+    versionName = System.getenv("VERSION_NAME") ?: "2.3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -59,8 +59,9 @@ android {
     }
   }
   compileOptions {
-    sourceCompatibility = JavaVersion.VERSION_11
-    targetCompatibility = JavaVersion.VERSION_11
+    isCoreLibraryDesugaringEnabled = true
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
   }
   buildFeatures {
     compose = true
@@ -126,6 +127,8 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  implementation(libs.newpipe.extractor)
+  coreLibraryDesugaring(libs.desugar.jdk.libs)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

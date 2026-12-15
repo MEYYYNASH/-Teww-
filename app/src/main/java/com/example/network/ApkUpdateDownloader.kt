@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -51,8 +52,8 @@ sealed interface ApkDownloadState {
 }
 
 /**
- * Direct in-app GitHub Release APK downloader, SHA-256 integrity verifier, and Android
- * Unknown App Sources installer launcher (via strictly scoped FileProvider).
+ * Direct in-app GitHub Release APK downloader, SHA-256 integrity verifier, live notification
+ * progress reporter, and Main-thread Android Unknown App Sources installer launcher.
  */
 class ApkUpdateDownloader(
     private val context: Context,
@@ -60,7 +61,9 @@ class ApkUpdateDownloader(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(180, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 ) {
     private val _states = MutableStateFlow<Map<String, ApkDownloadState>>(emptyMap())
@@ -80,7 +83,7 @@ class ApkUpdateDownloader(
         if (!isTrustedReleaseApkUrl(apkUrl)) {
             val msg = "Release does not have a valid HTTPS GitHub APK asset."
             _states.update { it + (release.tagName to ApkDownloadState.Failed(msg)) }
-            onError(msg)
+            scope.launch(Dispatchers.Main) { onError(msg) }
             return
         }
 
@@ -91,7 +94,6 @@ class ApkUpdateDownloader(
         activeJobs.remove(release.tagName)?.cancel()
         activeJobs[release.tagName] = scope.launch(Dispatchers.IO) {
             val dir = updatesDir
-            // Purge stale APKs in cache to keep storage tidy
             dir.listFiles()?.forEach { old ->
                 if (old.name != fileName) runCatching { old.delete() }
             }
@@ -101,17 +103,25 @@ class ApkUpdateDownloader(
             runCatching { partFile.delete() }
             runCatching { finalFile.delete() }
 
+            val expectedTotal = release.apkSizeBytes.coerceAtLeast(0L)
             _states.update {
                 it + (release.tagName to ApkDownloadState.Downloading(
                     bytesDownloaded = 0L,
-                    totalBytes = release.apkSizeBytes.coerceAtLeast(0L)
+                    totalBytes = expectedTotal
                 ))
             }
+            DownloadNotificationHelper.notifyApkProgress(
+                context = context,
+                versionTag = release.tagName,
+                downloadedBytes = 0L,
+                totalBytes = expectedTotal
+            )
 
             try {
                 val request = Request.Builder()
                     .url(apkUrl)
-                    .header("User-Agent", "TEWW-Music-Android-Updater/2.2")
+                    .header("User-Agent", "TEWW-Music-Android-Updater/2.3")
+                    .header("Accept", "application/octet-stream, */*")
                     .build()
 
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -119,11 +129,16 @@ class ApkUpdateDownloader(
                     if (!response.isSuccessful) {
                         throw IllegalStateException("GitHub returned HTTP ${response.code}")
                     }
+                    val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+                    if (contentType.contains("text/html")) {
+                        throw IllegalStateException("GitHub returned a webpage instead of the APK file.")
+                    }
                     val body = response.body ?: throw IllegalStateException("Empty APK response")
-                    val total = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes.coerceAtLeast(0L)
+                    val total = body.contentLength().takeIf { it > 0L } ?: expectedTotal
 
                     var downloaded = 0L
                     var lastEmitMs = 0L
+                    var lastNotifMs = 0L
                     body.byteStream().use { input ->
                         FileOutputStream(partFile).use { output ->
                             val buffer = ByteArray(16 * 1024)
@@ -139,6 +154,15 @@ class ApkUpdateDownloader(
                                     _states.update {
                                         it + (release.tagName to ApkDownloadState.Downloading(downloaded, total))
                                     }
+                                }
+                                if (now - lastNotifMs >= 450L) {
+                                    lastNotifMs = now
+                                    DownloadNotificationHelper.notifyApkProgress(
+                                        context = context,
+                                        versionTag = release.tagName,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = total
+                                    )
                                 }
                             }
                             output.flush()
@@ -180,16 +204,36 @@ class ApkUpdateDownloader(
                     sha256Verified = verifiedAgainstRelease
                 )
                 _states.update { it + (release.tagName to ready) }
-                onReadyToInstall(ready)
+                DownloadNotificationHelper.notifyApkProgress(
+                    context = context,
+                    versionTag = release.tagName,
+                    downloadedBytes = finalFile.length(),
+                    totalBytes = finalFile.length(),
+                    done = true
+                )
+                // Always invoke Android Package Installer callback on Dispatchers.Main!
+                withContext(Dispatchers.Main) {
+                    onReadyToInstall(ready)
+                }
             } catch (ce: CancellationException) {
                 runCatching { partFile.delete() }
+                DownloadNotificationHelper.cancelApkNotification(context)
                 _states.update { it - release.tagName }
                 throw ce
             } catch (e: Exception) {
                 runCatching { partFile.delete() }
                 val msg = e.localizedMessage ?: "Download failed. Try again or use Browser."
                 _states.update { it + (release.tagName to ApkDownloadState.Failed(msg)) }
-                onError(msg)
+                DownloadNotificationHelper.notifyApkProgress(
+                    context = context,
+                    versionTag = release.tagName,
+                    downloadedBytes = 0L,
+                    totalBytes = 0L,
+                    error = msg
+                )
+                withContext(Dispatchers.Main) {
+                    onError(msg)
+                }
             } finally {
                 activeJobs.remove(release.tagName)
             }
@@ -198,13 +242,14 @@ class ApkUpdateDownloader(
 
     fun cancelDownload(tagName: String) {
         activeJobs.remove(tagName)?.cancel()
+        DownloadNotificationHelper.cancelApkNotification(context)
         _states.update { it - tagName }
     }
 
     private fun fetchChecksumText(url: String): String? = runCatching {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "TEWW-Music-Android-Updater/2.2")
+            .header("User-Agent", "TEWW-Music-Android-Updater/2.3")
             .build()
         client.newCall(req).execute().use { resp ->
             if (resp.isSuccessful) resp.body?.string() else null
@@ -252,9 +297,6 @@ class ApkUpdateDownloader(
             return if (base.lowercase().endsWith(".apk")) base else "$base.apk"
         }
 
-        /**
-         * Parses standard `sha256sum` output lines (`<64-hex>  <filename>`) and matches the target APK.
-         */
         fun parseExpectedSha256(checksumsText: String, apkFileName: String): String? {
             val targetLower = apkFileName.lowercase()
             val lines = checksumsText.lineSequence()

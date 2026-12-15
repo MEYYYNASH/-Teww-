@@ -36,6 +36,8 @@ data class EqSettings(
 data class UserPreferences(
     val darkMode: Boolean = true,
     val saveCopyToLibrary: Boolean = true,
+    val exportToMusicFolder: Boolean = true,
+    val wifiOnlyDownloads: Boolean = false,
     val keepScreenAwakeInPlayer: Boolean = true,
     val serverType: SelfHostedServerType = SelfHostedServerType.NONE,
     val serverUrl: String = "",
@@ -48,6 +50,8 @@ class SettingsDataStore(private val context: Context) {
     private object Keys {
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled_v2")
         val SAVE_COPY = booleanPreferencesKey("save_copy_to_library")
+        val EXPORT_MUSIC_FOLDER = booleanPreferencesKey("export_to_music_folder")
+        val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
         val KEEP_AWAKE = booleanPreferencesKey("keep_screen_awake_in_player")
         val SERVER_TYPE = stringPreferencesKey("self_hosted_server_type")
         val SERVER_URL = stringPreferencesKey("self_hosted_server_url")
@@ -68,6 +72,8 @@ class SettingsDataStore(private val context: Context) {
         UserPreferences(
             darkMode = prefs[Keys.DARK_MODE] ?: true,
             saveCopyToLibrary = prefs[Keys.SAVE_COPY] ?: true,
+            exportToMusicFolder = prefs[Keys.EXPORT_MUSIC_FOLDER] ?: true,
+            wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: false,
             keepScreenAwakeInPlayer = prefs[Keys.KEEP_AWAKE] ?: true,
             serverType = SelfHostedServerType.fromId(prefs[Keys.SERVER_TYPE]),
             serverUrl = prefs[Keys.SERVER_URL].orEmpty(),
@@ -88,6 +94,14 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setSaveCopyToLibrary(enabled: Boolean) {
         context.tewwDataStore.edit { it[Keys.SAVE_COPY] = enabled }
+    }
+
+    suspend fun setExportToMusicFolder(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.EXPORT_MUSIC_FOLDER] = enabled }
+    }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.WIFI_ONLY_DOWNLOADS] = enabled }
     }
 
     suspend fun setKeepScreenAwakeInPlayer(enabled: Boolean) {

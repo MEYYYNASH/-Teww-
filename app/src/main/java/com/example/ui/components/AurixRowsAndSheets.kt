@@ -842,15 +842,16 @@ fun OpenSourceLicensesDialog(
 ) {
     val c = LocalTewwColors.current
     val items = listOf(
+        "NewPipeExtractor" to "GPL-3.0 · Open-source YouTube, YouTube Music & SoundCloud search and stream extraction (zero API keys)",
         "AndroidX Media3 ExoPlayer & Session" to "Apache 2.0 · Offline & streaming audio engine",
         "Jetpack Compose & Material 3" to "Apache 2.0 · Declarative Android UI",
         "Room & SQLite" to "Apache 2.0 · Local offline music & download database",
-        "AndroidX DataStore" to "Apache 2.0 · Local theme & server preferences",
-        "OkHttp" to "Apache 2.0 · Resumable downloads, oEmbed & server HTTP",
+        "AndroidX DataStore" to "Apache 2.0 · Local theme, download & server preferences",
+        "OkHttp" to "Apache 2.0 · 512 KB chunked Range downloads, redirects & HTTP",
         "Coil" to "Apache 2.0 · Embedded & remote artwork rendering",
         "Kotlinx Coroutines" to "Apache 2.0 · Structured concurrency",
         "Fraunces & Inter Typefaces" to "SIL Open Font License 1.1",
-        "YouTube oEmbed & Apple iTunes Lookup" to "Official public metadata & 30s previews (no API keys)",
+        "Public oEmbed, iTunes Lookup & Deezer API" to "Zero-key public track & playlist metadata lookup",
         "Navidrome / Subsonic & Jellyfin APIs" to "Optional self-hosted personal music streaming"
     )
 

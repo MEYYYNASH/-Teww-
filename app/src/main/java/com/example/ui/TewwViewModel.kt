@@ -22,19 +22,23 @@ import com.example.network.ApkUpdateDownloader
 import com.example.network.DownloadManagerEngine
 import com.example.network.GitHubReleaseItem
 import com.example.network.GitHubUpdateChecker
+import com.example.network.LinkContentType
 import com.example.network.LinkImportService
 import com.example.network.LinkInspectResult
-import com.example.network.OpenCatalogProvider
-import com.example.network.OpenCatalogResult
-import com.example.network.OpenCatalogTrack
-import com.example.network.OpenMusicCatalogService
+import com.example.network.MusicSearchFilter
+import com.example.network.MusicSearchPlaylist
+import com.example.network.MusicSearchResult
+import com.example.network.MusicSearchTrack
+import com.example.network.NewPipeMusicEngine
 import com.example.network.ReleasesListResult
 import com.example.network.ResolvedLinkPreview
+import com.example.network.ResolvedLinkTrackItem
 import com.example.network.SelfHostedServerClient
 import com.example.network.ServerAlbum
 import com.example.network.ServerLibrarySnapshot
 import com.example.network.ServerResult
 import com.example.network.ServerTrack
+import com.example.network.StreamingProvider
 import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
@@ -64,15 +68,16 @@ enum class ProfileSubScreen {
     SELF_HOSTED
 }
 
-enum class SearchSubTab { OPEN_MUSIC, LINK, YOUTUBE }
+enum class SearchSubTab { SEARCH, LINK }
 enum class LibrarySubTab { ALL, LIKED, RECENT, LISTS }
 
-data class OpenCatalogUiState(
-    val provider: OpenCatalogProvider = OpenCatalogProvider.AUDIUS,
-    val selectedGenre: String = "All",
+data class SongSearchUiState(
+    val filter: MusicSearchFilter = MusicSearchFilter.SONGS,
     val isLoading: Boolean = false,
-    val hasLoadedOnce: Boolean = false,
-    val tracks: List<OpenCatalogTrack> = emptyList(),
+    val hasSearched: Boolean = false,
+    val resolvingTrackId: String? = null,
+    val tracks: List<MusicSearchTrack> = emptyList(),
+    val playlists: List<MusicSearchPlaylist> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -101,6 +106,8 @@ data class LinkImportUiState(
     val urlInput: String = "",
     val isInspecting: Boolean = false,
     val preview: ResolvedLinkPreview? = null,
+    val selectedQualityIndex: Int = 0,
+    val selectedTrackIds: Set<String> = emptySet(),
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -127,9 +134,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val importer = AudioFileImporter(application)
     private val repository = LibraryRepository(database.tewwDao(), importer)
     private val settingsStore = SettingsDataStore(application)
-    private val linkImportService = LinkImportService()
-    private val openCatalogService = OpenMusicCatalogService()
-    private val downloadEngine = DownloadManagerEngine(repository, viewModelScope)
+    private val newPipeEngine = NewPipeMusicEngine()
+    private val linkImportService = LinkImportService(newPipeEngine)
+    private val downloadEngine = DownloadManagerEngine.getInstance(application)
     private val selfHostedClient = SelfHostedServerClient()
     private val updateChecker = GitHubUpdateChecker()
     private val apkUpdateDownloader = ApkUpdateDownloader(application, viewModelScope)
@@ -172,11 +179,11 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val _profileSubScreen = MutableStateFlow(ProfileSubScreen.NONE)
     val profileSubScreen: StateFlow<ProfileSubScreen> = _profileSubScreen.asStateFlow()
 
-    private val _searchSubTab = MutableStateFlow(SearchSubTab.OPEN_MUSIC)
+    private val _searchSubTab = MutableStateFlow(SearchSubTab.SEARCH)
     val searchSubTab: StateFlow<SearchSubTab> = _searchSubTab.asStateFlow()
 
-    private val _openCatalogState = MutableStateFlow(OpenCatalogUiState())
-    val openCatalogState: StateFlow<OpenCatalogUiState> = _openCatalogState.asStateFlow()
+    private val _songSearchState = MutableStateFlow(SongSearchUiState())
+    val songSearchState: StateFlow<SongSearchUiState> = _songSearchState.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -195,6 +202,12 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isNowPlayingOpen = MutableStateFlow(false)
     val isNowPlayingOpen: StateFlow<Boolean> = _isNowPlayingOpen.asStateFlow()
+
+    private val _isDownloadQueueSheetOpen = MutableStateFlow(false)
+    val isDownloadQueueSheetOpen: StateFlow<Boolean> = _isDownloadQueueSheetOpen.asStateFlow()
+
+    private val _pendingInstallApkPath = MutableStateFlow<String?>(null)
+    val pendingInstallApkPath: StateFlow<String?> = _pendingInstallApkPath.asStateFlow()
 
     private val _youtubeState = MutableStateFlow(YouTubeHubUiState())
     val youtubeState: StateFlow<YouTubeHubUiState> = _youtubeState.asStateFlow()
@@ -240,9 +253,6 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         if (tab != TewwTab.PROFILE) {
             _profileSubScreen.value = ProfileSubScreen.NONE
         }
-        if (tab == TewwTab.SEARCH && _searchSubTab.value == SearchSubTab.OPEN_MUSIC && !_openCatalogState.value.hasLoadedOnce) {
-            loadOpenCatalog(force = false)
-        }
         if (tab == TewwTab.PROFILE) {
             refreshStorageFootprint()
             if (!_releasesState.value.hasLoadedOnce) {
@@ -272,90 +282,322 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSearchSubTab(subTab: SearchSubTab) {
         _searchSubTab.value = subTab
-        if (subTab == SearchSubTab.OPEN_MUSIC && !_openCatalogState.value.hasLoadedOnce) {
-            loadOpenCatalog(force = false)
+    }
+
+    fun openSearchLinkTab() {
+        _searchSubTab.value = SearchSubTab.LINK
+        _selectedTab.value = TewwTab.SEARCH
+    }
+
+    fun openDownloadQueueSheet() {
+        _isDownloadQueueSheetOpen.value = true
+    }
+
+    fun closeDownloadQueueSheet() {
+        _isDownloadQueueSheetOpen.value = false
+    }
+
+    // ---- Song Search Engine (NewPipeExtractor + OkHttp) ----
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun selectSearchFilter(filter: MusicSearchFilter) {
+        if (_songSearchState.value.filter == filter) return
+        _songSearchState.update { it.copy(filter = filter) }
+        if (_searchQuery.value.isNotBlank()) {
+            searchMusic()
         }
     }
 
-    fun selectOpenCatalogProvider(provider: OpenCatalogProvider) {
-        if (_openCatalogState.value.provider == provider && _openCatalogState.value.hasLoadedOnce) return
-        _openCatalogState.update { it.copy(provider = provider) }
-        loadOpenCatalog(force = true)
-    }
+    fun searchMusic(overrideQuery: String? = null) {
+        val q = (overrideQuery ?: _searchQuery.value).trim()
+        if (overrideQuery != null) _searchQuery.value = q
+        if (q.isEmpty()) return
 
-    fun selectOpenCatalogGenre(genre: String) {
-        _openCatalogState.update { it.copy(selectedGenre = genre) }
-        _searchQuery.value = ""
-        loadOpenCatalog(force = true)
-    }
+        // If user pasted a direct URL into Search bar, route seamlessly to Paste Link analyzer!
+        if (q.startsWith("http://", ignoreCase = true) || q.startsWith("https://", ignoreCase = true)) {
+            _searchSubTab.value = SearchSubTab.LINK
+            updateLinkInput(q)
+            inspectLinkUrl()
+            return
+        }
 
-    fun searchOpenCatalog() {
-        loadOpenCatalog(force = true)
-    }
-
-    private fun loadOpenCatalog(force: Boolean) {
-        val current = _openCatalogState.value
-        if (current.isLoading) return
-        if (!force && current.hasLoadedOnce) return
-        val q = _searchQuery.value.trim()
+        val currentFilter = _songSearchState.value.filter
         viewModelScope.launch {
-            _openCatalogState.update { it.copy(isLoading = true, errorMessage = null) }
-            val result = if (q.isNotEmpty()) {
-                openCatalogService.searchTracks(current.provider, q)
-            } else {
-                openCatalogService.fetchTrending(current.provider, current.selectedGenre)
-            }
-            when (result) {
-                is OpenCatalogResult.Success -> _openCatalogState.update {
+            _songSearchState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (val res = newPipeEngine.search(q, currentFilter)) {
+                is MusicSearchResult.Success -> _songSearchState.update {
                     it.copy(
                         isLoading = false,
-                        hasLoadedOnce = true,
-                        tracks = result.tracks,
+                        hasSearched = true,
+                        tracks = res.tracks,
+                        playlists = res.playlists,
                         errorMessage = null
                     )
                 }
-                is OpenCatalogResult.Error -> _openCatalogState.update {
+                is MusicSearchResult.Error -> _songSearchState.update {
                     it.copy(
                         isLoading = false,
-                        hasLoadedOnce = true,
-                        errorMessage = result.message
+                        hasSearched = true,
+                        errorMessage = res.message
                     )
                 }
             }
         }
     }
 
-    fun streamOpenCatalogTrack(list: List<OpenCatalogTrack>, track: OpenCatalogTrack) {
-        val queue = list.mapIndexed { idx, item ->
-            SongEntity(
-                id = -(idx + 500L),
-                title = item.title,
-                artist = item.artist,
-                album = item.provider.label,
-                durationMs = item.durationMs,
-                hue = item.hue,
-                filePath = item.streamUrl,
-                artworkPath = item.artworkUrl,
-                sourceUrl = item.streamUrl,
-                formatLabel = item.formatLabel
-            )
+    fun streamSearchTrack(track: MusicSearchTrack) {
+        if (_songSearchState.value.resolvingTrackId != null) return
+        // If already downloaded locally, play the local file immediately!
+        val existingLocal = findAlreadyDownloadedSong(track.title, track.artist, track.sourceUrl)
+        if (existingLocal != null) {
+            playSongFromList(songs.value, existingLocal, openPlayer = true)
+            return
         }
-        val startIndex = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        playerController.playQueue(queue, startIndex)
-        _isNowPlayingOpen.value = true
+
+        viewModelScope.launch {
+            _songSearchState.update { it.copy(resolvingTrackId = track.id) }
+            val resolved = if (track.streamCandidates.isNotEmpty()) {
+                Result.success(track)
+            } else {
+                newPipeEngine.extractTrackWithStreams(
+                    sourceUrl = track.sourceUrl,
+                    preferredTitle = track.title,
+                    preferredArtist = track.artist,
+                    preferredArtworkUrl = track.artworkUrl
+                )
+            }
+            _songSearchState.update { it.copy(resolvingTrackId = null) }
+
+            resolved.onSuccess { readyTrack ->
+                val primary = readyTrack.streamCandidates.firstOrNull()
+                if (primary == null) {
+                    _snackbarMessage.value = "Could not load playable audio stream for \"${track.title}\""
+                    return@onSuccess
+                }
+                val streamingSong = SongEntity(
+                    id = -(track.id.hashCode().toLong().let { if (it == 0L) 1L else kotlin.math.abs(it) }),
+                    title = readyTrack.title,
+                    artist = readyTrack.artist,
+                    album = readyTrack.providerLabel,
+                    durationMs = readyTrack.durationMs,
+                    hue = readyTrack.hue,
+                    filePath = primary.url,
+                    artworkPath = readyTrack.artworkUrl,
+                    sourceUrl = readyTrack.sourceUrl,
+                    formatLabel = primary.extension.uppercase()
+                )
+                playerController.playQueue(listOf(streamingSong), 0)
+                _isNowPlayingOpen.value = true
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "Failed to stream \"${track.title}\""
+            }
+        }
     }
 
-    fun downloadOpenCatalogTrack(track: OpenCatalogTrack) {
-        _snackbarMessage.value = "Downloading \"${track.title}\" to offline library..."
+    fun downloadSearchTrack(track: MusicSearchTrack) {
+        if (findAlreadyDownloadedSong(track.title, track.artist, track.sourceUrl) != null) {
+            _snackbarMessage.value = "\"${track.title}\" is already in your library"
+            return
+        }
+        _snackbarMessage.value = "Queued \"${track.title}\" for download"
         downloadEngine.enqueueDownload(
             title = track.title,
             artist = track.artist,
-            sourceUrl = track.downloadUrl,
+            sourceUrl = track.sourceUrl,
             artworkUrl = track.artworkUrl,
-            qualityLabel = track.formatLabel,
+            qualityLabel = track.streamCandidates.firstOrNull()?.qualityChipLabel ?: "M4A",
+            streamCandidates = track.streamCandidates,
             onCompleted = { saved ->
                 refreshStorageFootprint()
-                _snackbarMessage.value = "Downloaded \"${saved.title}\" — ready offline"
+                _snackbarMessage.value = "Saved \"${saved.title}\" offline"
+            },
+            onError = { err ->
+                _snackbarMessage.value = err
+            }
+        )
+    }
+
+    fun openSearchPlaylist(playlist: MusicSearchPlaylist) {
+        _searchSubTab.value = SearchSubTab.LINK
+        updateLinkInput(playlist.sourceUrl)
+        inspectLinkUrl()
+    }
+
+    // ---- Universal Download-by-Link Importer ----
+
+    fun updateLinkInput(value: String) {
+        _linkImportState.update {
+            it.copy(urlInput = value, errorMessage = null, statusMessage = null)
+        }
+    }
+
+    fun inspectLinkUrl() {
+        val current = _linkImportState.value
+        if (current.isInspecting) return
+        val input = current.urlInput.trim()
+        if (input.isEmpty()) return
+
+        viewModelScope.launch {
+            _linkImportState.update {
+                it.copy(
+                    isInspecting = true,
+                    errorMessage = null,
+                    statusMessage = null,
+                    preview = null,
+                    selectedQualityIndex = 0,
+                    selectedTrackIds = emptySet()
+                )
+            }
+            when (val res = linkImportService.inspectLink(input)) {
+                is LinkInspectResult.Ready -> {
+                    val allTrackIds = res.preview.playlistTracks.map { it.id }.toSet()
+                    val statusMsg = when {
+                        res.preview.isCollection ->
+                            "Loaded ${res.preview.playlistTracks.size} tracks from ${res.preview.provider.displayName}"
+                        res.preview.streamCandidates.isNotEmpty() ->
+                            "Ready to stream or download (${res.preview.streamCandidates.size} quality options)"
+                        else -> "Detected ${res.preview.provider.displayName} ${res.preview.contentType.label}"
+                    }
+                    _linkImportState.update {
+                        it.copy(
+                            isInspecting = false,
+                            preview = res.preview,
+                            selectedQualityIndex = 0,
+                            selectedTrackIds = allTrackIds,
+                            statusMessage = statusMsg
+                        )
+                    }
+                }
+                is LinkInspectResult.Failure -> {
+                    _linkImportState.update {
+                        it.copy(isInspecting = false, errorMessage = res.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectLinkQuality(index: Int) {
+        _linkImportState.update { it.copy(selectedQualityIndex = index.coerceAtLeast(0)) }
+    }
+
+    fun toggleLinkTrackSelection(trackId: String) {
+        _linkImportState.update { state ->
+            val updated = if (trackId in state.selectedTrackIds) {
+                state.selectedTrackIds - trackId
+            } else {
+                state.selectedTrackIds + trackId
+            }
+            state.copy(selectedTrackIds = updated)
+        }
+    }
+
+    fun toggleSelectAllLinkTracks() {
+        _linkImportState.update { state ->
+            val allIds = state.preview?.playlistTracks?.map { it.id }?.toSet().orEmpty()
+            val next = if (state.selectedTrackIds.size == allIds.size) emptySet() else allIds
+            state.copy(selectedTrackIds = next)
+        }
+    }
+
+    fun playLinkPreviewAudio(preview: ResolvedLinkPreview) {
+        val existingLocal = findAlreadyDownloadedSong(preview.title, preview.artist, preview.sourceUrl)
+        if (existingLocal != null) {
+            playSongFromList(songs.value, existingLocal, openPlayer = true)
+            return
+        }
+        val selectedCandidate = preview.streamCandidates
+            .getOrNull(_linkImportState.value.selectedQualityIndex)
+            ?: preview.streamCandidates.firstOrNull()
+        val streamUrl = selectedCandidate?.url ?: preview.previewAudioUrl
+        if (streamUrl.isNullOrBlank()) {
+            _snackbarMessage.value = "No audio preview available for this link"
+            return
+        }
+        val tempSong = SongEntity(
+            id = -999L,
+            title = preview.title,
+            artist = preview.artist,
+            album = preview.provider.displayName,
+            durationMs = preview.durationMs,
+            hue = AudioFileImporter.deterministicHue("${preview.title}::${preview.artist}"),
+            filePath = streamUrl,
+            artworkPath = preview.artworkUrl,
+            sourceUrl = preview.sourceUrl,
+            formatLabel = selectedCandidate?.extension?.uppercase() ?: preview.formatLabel
+        )
+        playerController.playQueue(listOf(tempSong), 0)
+        _isNowPlayingOpen.value = true
+    }
+
+    fun downloadLinkPreview(preview: ResolvedLinkPreview) {
+        if (preview.isCollection) {
+            val selectedIds = _linkImportState.value.selectedTrackIds
+            val toDownload = preview.playlistTracks.filter {
+                selectedIds.isEmpty() || it.id in selectedIds
+            }
+            if (toDownload.isEmpty()) {
+                _snackbarMessage.value = "Select at least one song to download"
+                return
+            }
+            var queuedCount = 0
+            var skippedDupes = 0
+            for (item in toDownload) {
+                if (findAlreadyDownloadedSong(item.title, item.artist, item.sourceUrl) != null) {
+                    skippedDupes++
+                    continue
+                }
+                queuedCount++
+                downloadEngine.enqueueDownload(
+                    title = item.title,
+                    artist = item.artist,
+                    sourceUrl = item.sourceUrl ?: item.directDownloadUrl.orEmpty(),
+                    artworkUrl = item.artworkUrl ?: preview.artworkUrl,
+                    qualityLabel = "M4A",
+                    streamCandidates = item.streamCandidates,
+                    resolveViaSearchIfEmpty = true,
+                    onCompleted = { refreshStorageFootprint() },
+                    onError = { err -> _snackbarMessage.value = err }
+                )
+            }
+            val msg = when {
+                queuedCount == 0 && skippedDupes > 0 -> "All selected songs are already downloaded"
+                skippedDupes > 0 -> "Queued $queuedCount songs ($skippedDupes already downloaded)"
+                else -> "Queued $queuedCount songs in background downloader"
+            }
+            _snackbarMessage.value = msg
+            if (queuedCount > 0) _isDownloadQueueSheetOpen.value = true
+            return
+        }
+
+        // Single track download
+        if (findAlreadyDownloadedSong(preview.title, preview.artist, preview.sourceUrl) != null) {
+            _snackbarMessage.value = "\"${preview.title}\" is already downloaded"
+            return
+        }
+        val selectedIdx = _linkImportState.value.selectedQualityIndex
+        val orderedCandidates = if (preview.streamCandidates.isNotEmpty()) {
+            val chosen = preview.streamCandidates.getOrNull(selectedIdx)
+            if (chosen != null) {
+                listOf(chosen) + preview.streamCandidates.filter { it.url != chosen.url }
+            } else preview.streamCandidates
+        } else emptyList()
+
+        _snackbarMessage.value = "Downloading \"${preview.title}\"..."
+        downloadEngine.enqueueDownload(
+            title = preview.title,
+            artist = preview.artist,
+            sourceUrl = preview.sourceUrl,
+            artworkUrl = preview.artworkUrl,
+            qualityLabel = orderedCandidates.firstOrNull()?.qualityChipLabel ?: preview.formatLabel,
+            streamCandidates = orderedCandidates,
+            resolveViaSearchIfEmpty = true,
+            onCompleted = { savedSong ->
+                refreshStorageFootprint()
+                _snackbarMessage.value = "Downloaded \"${savedSong.title}\" to Library & Music/TEWW Music"
             },
             onError = { err ->
                 _snackbarMessage.value = "Download failed: $err"
@@ -363,14 +605,86 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun updateSearchQuery(query: String) {
-        _searchQuery.value = query
+    fun downloadSingleCollectionTrack(item: ResolvedLinkTrackItem, fallbackArtwork: String?) {
+        if (findAlreadyDownloadedSong(item.title, item.artist, item.sourceUrl) != null) {
+            _snackbarMessage.value = "\"${item.title}\" is already downloaded"
+            return
+        }
+        _snackbarMessage.value = "Queued \"${item.title}\""
+        downloadEngine.enqueueDownload(
+            title = item.title,
+            artist = item.artist,
+            sourceUrl = item.sourceUrl ?: item.directDownloadUrl.orEmpty(),
+            artworkUrl = item.artworkUrl ?: fallbackArtwork,
+            qualityLabel = "M4A",
+            streamCandidates = item.streamCandidates,
+            resolveViaSearchIfEmpty = true,
+            onCompleted = { saved ->
+                refreshStorageFootprint()
+                _snackbarMessage.value = "Saved \"${saved.title}\" offline"
+            },
+            onError = { err ->
+                _snackbarMessage.value = err
+            }
+        )
     }
 
-    fun openSearchLinkTab() {
-        _searchSubTab.value = SearchSubTab.LINK
-        _selectedTab.value = TewwTab.SEARCH
+    fun saveLinkCollectionAsPlaylist(preview: ResolvedLinkPreview) {
+        val selectedIds = _linkImportState.value.selectedTrackIds
+        val tracks = preview.playlistTracks.filter { selectedIds.isEmpty() || it.id in selectedIds }
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            val listName = preview.title.ifBlank { "${preview.provider.displayName} Playlist" }
+            val playlistId = repository.createPlaylist(listName)
+            for (t in tracks) {
+                val localSong = findAlreadyDownloadedSong(t.title, t.artist, t.sourceUrl)
+                if (localSong != null) {
+                    repository.addSongToPlaylist(playlistId, localSong.id)
+                } else {
+                    repository.addStreamingReferenceToList(
+                        title = t.title,
+                        artist = t.artist,
+                        sourceUrl = t.sourceUrl ?: preview.sourceUrl,
+                        provider = preview.provider.displayName,
+                        targetPlaylistId = playlistId,
+                        targetPlaylistName = listName
+                    )
+                }
+            }
+            _snackbarMessage.value = "Saved ${tracks.size} tracks to playlist \"$listName\""
+        }
     }
+
+    fun saveLinkPreviewToList(preview: ResolvedLinkPreview, targetPlaylist: PlaylistEntity? = null) {
+        viewModelScope.launch {
+            repository.addStreamingReferenceToList(
+                title = preview.title,
+                artist = preview.artist,
+                sourceUrl = preview.sourceUrl,
+                provider = "${preview.provider.displayName} · ${preview.contentType.label}",
+                targetPlaylistId = targetPlaylist?.id,
+                targetPlaylistName = targetPlaylist?.name ?: "Saved Links"
+            )
+            val listName = targetPlaylist?.name ?: "Saved Links"
+            _linkImportState.update {
+                it.copy(statusMessage = "Saved \"${preview.title}\" to $listName.")
+            }
+            _snackbarMessage.value = "Saved \"${preview.title}\" to $listName"
+        }
+    }
+
+    fun findAlreadyDownloadedSong(title: String, artist: String, sourceUrl: String?): SongEntity? {
+        val targetKey = NewPipeMusicEngine.normalizeDuplicateKey(title, artist)
+        val targetVideoId = sourceUrl?.let { LinkImportService.extractYouTubeVideoId(it) }
+        return songs.value.firstOrNull { song ->
+            val songVideoId = song.sourceUrl?.let { LinkImportService.extractYouTubeVideoId(it) }
+            (targetVideoId != null && songVideoId == targetVideoId) ||
+                (!sourceUrl.isNullOrBlank() && song.sourceUrl == sourceUrl) ||
+                NewPipeMusicEngine.normalizeDuplicateKey(song.title, song.artist) == targetKey
+        }
+    }
+
+    // ---- Library Navigation ----
 
     fun selectLibrarySubTab(subTab: LibrarySubTab) {
         _librarySubTab.value = subTab
@@ -401,7 +715,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         _isNowPlayingOpen.value = false
     }
 
-    // ---- YouTube Hub & Official In-App Embed Player ----
+    // ---- YouTube Hub & In-App Player ----
 
     fun updateYouTubeQuery(query: String) {
         _youtubeState.update { it.copy(query = query) }
@@ -427,7 +741,10 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         if (trimmed.isEmpty()) return
         val directId = LinkImportService.extractYouTubeVideoId(trimmed)
         if (directId == null) {
-            onFallbackSearch(trimmed)
+            // Route plain song queries directly to in-app NewPipe Song Search instead of leaving the app!
+            _selectedTab.value = TewwTab.SEARCH
+            _searchSubTab.value = SearchSubTab.SEARCH
+            searchMusic(trimmed)
             return
         }
         viewModelScope.launch {
@@ -483,102 +800,6 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         _youtubeState.update { it.copy(activeVideo = null) }
     }
 
-    fun playOfficialAudioPreview(preview: ResolvedLinkPreview) {
-        val url = preview.previewAudioUrl ?: return
-        val tempSong = SongEntity(
-            id = -999L,
-            title = "${preview.title} (30s Preview)",
-            artist = preview.artist,
-            album = preview.provider.displayName,
-            durationMs = 30_000L,
-            hue = AudioFileImporter.deterministicHue("${preview.title}::${preview.artist}"),
-            filePath = url,
-            artworkPath = preview.artworkUrl,
-            sourceUrl = preview.sourceUrl,
-            formatLabel = "PREVIEW"
-        )
-        playerController.playQueue(listOf(tempSong), 0)
-        _isNowPlayingOpen.value = true
-    }
-
-    // ---- Universal Link Import ----
-
-    fun updateLinkInput(value: String) {
-        _linkImportState.update {
-            it.copy(urlInput = value, errorMessage = null, statusMessage = null)
-        }
-    }
-
-    fun inspectLinkUrl() {
-        val current = _linkImportState.value
-        if (current.isInspecting) return
-
-        viewModelScope.launch {
-            _linkImportState.update {
-                it.copy(isInspecting = true, errorMessage = null, statusMessage = null, preview = null)
-            }
-            when (val res = linkImportService.inspectLink(current.urlInput)) {
-                is LinkInspectResult.Ready -> {
-                    _linkImportState.update {
-                        it.copy(
-                            isInspecting = false,
-                            preview = res.preview,
-                            statusMessage = "Detected ${res.preview.provider.displayName} ${res.preview.contentType.label}."
-                        )
-                    }
-                }
-                is LinkInspectResult.Failure -> {
-                    _linkImportState.update {
-                        it.copy(isInspecting = false, errorMessage = res.message)
-                    }
-                }
-            }
-        }
-    }
-
-    fun saveLinkPreviewToList(preview: ResolvedLinkPreview, targetPlaylist: PlaylistEntity? = null) {
-        viewModelScope.launch {
-            repository.addStreamingReferenceToList(
-                title = preview.title,
-                artist = preview.artist,
-                sourceUrl = preview.sourceUrl,
-                provider = "${preview.provider.displayName} · ${preview.contentType.label}",
-                targetPlaylistId = targetPlaylist?.id,
-                targetPlaylistName = targetPlaylist?.name ?: "Saved Links"
-            )
-            val listName = targetPlaylist?.name ?: "Saved Links"
-            _linkImportState.update {
-                it.copy(statusMessage = "Saved \"${preview.title}\" to $listName.")
-            }
-            _snackbarMessage.value = "Saved \"${preview.title}\" to $listName"
-        }
-    }
-
-    fun downloadDirectLinkPreview(preview: ResolvedLinkPreview) {
-        if (!preview.isDirectDownloadable) return
-        _snackbarMessage.value = "Downloading \"${preview.title}\"..."
-        downloadEngine.enqueueDownload(
-            title = preview.title,
-            artist = preview.artist,
-            sourceUrl = preview.sourceUrl,
-            artworkUrl = preview.artworkUrl,
-            qualityLabel = preview.formatLabel,
-            onCompleted = { savedSong ->
-                refreshStorageFootprint()
-                val updatedQueue = listOf(savedSong) + songs.value.filter { it.id != savedSong.id }
-                playerController.playQueue(updatedQueue, 0)
-                _isNowPlayingOpen.value = true
-                _snackbarMessage.value = "Downloaded \"${savedSong.title}\" to library"
-            },
-            onError = { err ->
-                _snackbarMessage.value = "Download failed: $err"
-            }
-        )
-        _linkImportState.update {
-            it.copy(urlInput = "", statusMessage = "Queued in Download Manager.")
-        }
-    }
-
     // ---- Download Manager Controls ----
 
     fun pauseDownload(downloadId: Long) {
@@ -593,7 +814,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                 _snackbarMessage.value = "Finished downloading \"${saved.title}\""
             },
             onError = { err ->
-                _snackbarMessage.value = "Resume failed: $err"
+                _snackbarMessage.value = err
             }
         )
     }
@@ -847,6 +1068,10 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setPendingInstallApkPath(path: String?) {
+        _pendingInstallApkPath.value = path
+    }
+
     fun downloadReleaseApk(
         release: GitHubReleaseItem,
         onReadyToInstall: (ApkDownloadState.ReadyToInstall) -> Unit
@@ -856,9 +1081,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
             release = release,
             onReadyToInstall = { ready ->
                 _snackbarMessage.value = if (ready.sha256Verified) {
-                    "SHA-256 verified! Ready to install ${release.tagName}"
+                    "SHA-256 verified! Launching installer for ${release.tagName}"
                 } else {
-                    "Downloaded ${release.tagName} — ready to install"
+                    "Downloaded ${release.tagName} — launching installer"
                 }
                 onReadyToInstall(ready)
             },
@@ -990,6 +1215,28 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                 "Downloaded tracks will save to library"
             } else {
                 "Downloaded tracks will play without saving"
+            }
+        }
+    }
+
+    fun setExportToMusicFolder(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setExportToMusicFolder(enabled)
+            _snackbarMessage.value = if (enabled) {
+                "Downloads will also save to Music/TEWW Music"
+            } else {
+                "Downloads will stay private inside TEWW Music"
+            }
+        }
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setWifiOnlyDownloads(enabled)
+            _snackbarMessage.value = if (enabled) {
+                "Wi-Fi only downloads enabled"
+            } else {
+                "Downloads allowed on Wi-Fi and mobile data"
             }
         }
     }

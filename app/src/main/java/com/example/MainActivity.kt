@@ -64,12 +64,14 @@ import com.example.data.local.DownloadStatus
 import com.example.data.local.SongEntity
 import com.example.ui.LibrarySubTab
 import com.example.ui.ProfileSubScreen
+import com.example.ui.SearchSubTab
 import com.example.ui.TewwTab
 import com.example.ui.TewwViewModel
 import com.example.ui.components.AddToListDialog
 import com.example.ui.components.ConfirmClearLibraryDialog
 import com.example.ui.components.ConfirmRemoveSongDialog
 import com.example.ui.components.CreatePlaylistDialog
+import com.example.ui.components.DownloadQueueSheet
 import com.example.ui.components.EditMetadataDialog
 import com.example.ui.components.EditorialToastHost
 import com.example.ui.components.FloatingMiniPlayer
@@ -129,13 +131,15 @@ fun TewwApp(
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val profileSubScreen by viewModel.profileSubScreen.collectAsStateWithLifecycle()
     val searchSubTab by viewModel.searchSubTab.collectAsStateWithLifecycle()
-    val openCatalogState by viewModel.openCatalogState.collectAsStateWithLifecycle()
+    val songSearchState by viewModel.songSearchState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val librarySubTab by viewModel.librarySubTab.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
     val librarySortOrder by viewModel.librarySortOrder.collectAsStateWithLifecycle()
     val openPlaylistId by viewModel.openPlaylistId.collectAsStateWithLifecycle()
     val isNowPlayingOpen by viewModel.isNowPlayingOpen.collectAsStateWithLifecycle()
+    val isDownloadQueueSheetOpen by viewModel.isDownloadQueueSheetOpen.collectAsStateWithLifecycle()
+    val pendingInstallApkPath by viewModel.pendingInstallApkPath.collectAsStateWithLifecycle()
     val youtubeState by viewModel.youtubeState.collectAsStateWithLifecycle()
     val isImportingFiles by viewModel.isImportingFiles.collectAsStateWithLifecycle()
     val linkImportState by viewModel.linkImportState.collectAsStateWithLifecycle()
@@ -164,10 +168,18 @@ fun TewwApp(
     var canInstallUnknownApps by remember {
         mutableStateOf(ApkUpdateDownloader.canInstallUnknownApps(context))
     }
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, pendingInstallApkPath) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                canInstallUnknownApps = ApkUpdateDownloader.canInstallUnknownApps(context)
+                val allowed = ApkUpdateDownloader.canInstallUnknownApps(context)
+                canInstallUnknownApps = allowed
+                val pendingPath = pendingInstallApkPath
+                if (allowed && pendingPath != null) {
+                    viewModel.setPendingInstallApkPath(null)
+                    if (!ApkUpdateDownloader.launchApkInstaller(context, pendingPath)) {
+                        viewModel.showToast("Could not open Android package installer for this APK")
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -346,13 +358,20 @@ fun TewwApp(
                                     ensureNotificationPermissionIfNeeded()
                                     viewModel.downloadReleaseApk(release) { ready ->
                                         if (ApkUpdateDownloader.canInstallUnknownApps(context)) {
-                                            ApkUpdateDownloader.launchApkInstaller(context, ready.filePath)
+                                            if (!ApkUpdateDownloader.launchApkInstaller(context, ready.filePath)) {
+                                                viewModel.showToast("Could not open Android package installer for this APK")
+                                            }
+                                        } else {
+                                            viewModel.setPendingInstallApkPath(ready.filePath)
+                                            ApkUpdateDownloader.openUnknownAppSourcesSettings(context)
+                                            viewModel.showToast("Enable \"Allow from this source\" to install automatically")
                                         }
                                     }
                                 },
                                 onCancelApkDownload = viewModel::cancelReleaseApkDownload,
                                 onInstallDownloadedApk = { ready ->
                                     if (!ApkUpdateDownloader.canInstallUnknownApps(context)) {
+                                        viewModel.setPendingInstallApkPath(ready.filePath)
                                         ApkUpdateDownloader.openUnknownAppSourcesSettings(context)
                                     } else if (!ApkUpdateDownloader.launchApkInstaller(context, ready.filePath)) {
                                         viewModel.showToast("Could not open Android package installer for this APK")
@@ -364,8 +383,12 @@ fun TewwApp(
                             tab == TewwTab.PROFILE && subScreen == ProfileSubScreen.DOWNLOADS -> DownloadsScreen(
                                 downloads = downloads,
                                 storageBytes = storageBytes,
+                                wifiOnlyDownloads = preferences.wifiOnlyDownloads,
+                                exportToMusicFolder = preferences.exportToMusicFolder,
                                 bottomContentPadding = bottomContentPadding,
                                 onBack = { viewModel.openProfileSubScreen(ProfileSubScreen.NONE) },
+                                onToggleWifiOnly = viewModel::setWifiOnlyDownloads,
+                                onToggleExportToMusicFolder = viewModel::setExportToMusicFolder,
                                 onPause = viewModel::pauseDownload,
                                 onResume = viewModel::resumeDownload,
                                 onCancel = viewModel::cancelDownload,
@@ -470,27 +493,27 @@ fun TewwApp(
                             tab == TewwTab.SEARCH -> SearchScreen(
                                 subTab = searchSubTab,
                                 searchQuery = searchQuery,
-                                openCatalogState = openCatalogState,
+                                songSearchState = songSearchState,
                                 songs = songs,
+                                downloads = downloads,
                                 playlists = playlists,
                                 currentSongId = playbackState.currentSong?.id,
                                 linkState = linkImportState,
-                                saveCopyToLibrary = preferences.saveCopyToLibrary,
                                 bottomContentPadding = bottomContentPadding,
                                 onSelectSubTab = viewModel::selectSearchSubTab,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
-                                onSelectCatalogProvider = viewModel::selectOpenCatalogProvider,
-                                onSelectCatalogGenre = viewModel::selectOpenCatalogGenre,
-                                onSearchOpenCatalog = viewModel::searchOpenCatalog,
-                                onStreamCatalogTrack = { list, track ->
+                                onSelectSearchFilter = viewModel::selectSearchFilter,
+                                onSubmitSearch = viewModel::searchMusic,
+                                onStreamSearchTrack = { track ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.streamOpenCatalogTrack(list, track)
+                                    viewModel.streamSearchTrack(track)
                                 },
-                                onDownloadCatalogTrack = { track ->
+                                onDownloadSearchTrack = { track ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.downloadOpenCatalogTrack(track)
+                                    viewModel.downloadSearchTrack(track)
                                 },
-                                onSearchYouTube = { q -> openYouTubeSearch(context, q) },
+                                onOpenSearchPlaylist = viewModel::openSearchPlaylist,
+                                onOpenDownloadQueue = viewModel::openDownloadQueueSheet,
                                 onPlaySong = { song ->
                                     ensureNotificationPermissionIfNeeded()
                                     viewModel.playSongFromList(songs, song, openPlayer = true)
@@ -500,31 +523,24 @@ fun TewwApp(
                                 onRequestEditMetadata = { songToEditMeta = it },
                                 onRequestRemoveSong = { songToRemove = it },
                                 onLinkUrlChange = viewModel::updateLinkInput,
-                                onSaveCopyChange = viewModel::setSaveCopyToLibrary,
                                 onInspectLink = viewModel::inspectLinkUrl,
-                                onPlayYouTubePreview = { preview ->
-                                    val vid = preview.youtubeVideoId
-                                    if (vid != null) {
-                                        viewModel.openYouTubeVideoInApp(
-                                            videoId = vid,
-                                            title = preview.title,
-                                            artist = preview.artist,
-                                            sourceUrl = preview.sourceUrl
-                                        )
-                                    } else {
-                                        openExternalUrl(context, preview.sourceUrl)
-                                    }
-                                },
-                                onPlayAudioPreview = { preview ->
+                                onSelectLinkQuality = viewModel::selectLinkQuality,
+                                onToggleLinkTrackSelection = viewModel::toggleLinkTrackSelection,
+                                onToggleSelectAllLinkTracks = viewModel::toggleSelectAllLinkTracks,
+                                onPlayLinkPreview = { preview ->
                                     ensureNotificationPermissionIfNeeded()
-                                    viewModel.playOfficialAudioPreview(preview)
+                                    viewModel.playLinkPreviewAudio(preview)
                                 },
+                                onDownloadLinkPreview = { preview ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.downloadLinkPreview(preview)
+                                },
+                                onDownloadSingleCollectionTrack = { item, fallbackArt ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.downloadSingleCollectionTrack(item, fallbackArt)
+                                },
+                                onSaveLinkCollectionAsPlaylist = viewModel::saveLinkCollectionAsPlaylist,
                                 onSaveLinkPreview = viewModel::saveLinkPreviewToList,
-                                onDownloadDirectLink = { preview ->
-                                    ensureNotificationPermissionIfNeeded()
-                                    viewModel.downloadDirectLinkPreview(preview)
-                                },
-                                onOpenExternalUrl = { url -> openExternalUrl(context, url) },
                                 onOpenTracklistSheet = { showTracklistSheet = true },
                                 onShowToast = viewModel::showToast
                             )
@@ -559,7 +575,11 @@ fun TewwApp(
                                 onRequestEditMetadata = { songToEditMeta = it },
                                 onRequestRemoveSong = { songToRemove = it },
                                 onOpenExternalUrl = { url -> openExternalUrl(context, url) },
-                                onSearchYouTube = { query -> openYouTubeSearch(context, query) }
+                                onSearchYouTube = { query ->
+                                    viewModel.selectTab(TewwTab.SEARCH)
+                                    viewModel.selectSearchSubTab(SearchSubTab.SEARCH)
+                                    viewModel.searchMusic(query)
+                                }
                             )
 
                             else -> ProfileScreen(
@@ -576,6 +596,8 @@ fun TewwApp(
                                 onScanFolder = { folderPickerLauncher.launch(null) },
                                 onToggleDarkMode = viewModel::setDarkMode,
                                 onToggleSaveCopy = viewModel::setSaveCopyToLibrary,
+                                onToggleExportToMusicFolder = viewModel::setExportToMusicFolder,
+                                onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,
                                 onReplaySplash = { showReplaySplash = true },
                                 onOpenLicenses = { showLicensesDialog = true },
                                 onRequestClearLibrary = { showClearLibraryDialog = true }
@@ -645,6 +667,30 @@ fun TewwApp(
                         lrcTargetSongId = songId
                         lrcFileLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     }
+                )
+            }
+
+            // Download Queue Sheet (accessible directly from Song Search / Paste Link)
+            AnimatedVisibility(
+                visible = isDownloadQueueSheetOpen,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160))
+            ) {
+                DownloadQueueSheet(
+                    downloads = downloads,
+                    wifiOnlyDownloads = preferences.wifiOnlyDownloads,
+                    exportToMusicFolder = preferences.exportToMusicFolder,
+                    onToggleWifiOnly = viewModel::setWifiOnlyDownloads,
+                    onToggleExportToMusicFolder = viewModel::setExportToMusicFolder,
+                    onPause = viewModel::pauseDownload,
+                    onResume = viewModel::resumeDownload,
+                    onCancel = viewModel::cancelDownload,
+                    onClearFinished = viewModel::clearFinishedDownloads,
+                    onPlayCompleted = { record ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playCompletedDownload(record)
+                    },
+                    onDismiss = viewModel::closeDownloadQueueSheet
                 )
             }
 
