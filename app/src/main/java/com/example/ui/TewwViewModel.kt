@@ -8,6 +8,7 @@ import com.example.BuildConfig
 import com.example.data.AudioFileImporter
 import com.example.data.EqSettings
 import com.example.data.LibraryRepository
+import com.example.data.LyricsParser
 import com.example.data.SelfHostedServerType
 import com.example.data.SettingsDataStore
 import com.example.data.TracklistParser
@@ -22,6 +23,8 @@ import com.example.network.ApkUpdateDownloader
 import com.example.network.DownloadManagerEngine
 import com.example.network.GitHubReleaseItem
 import com.example.network.GitHubUpdateChecker
+import com.example.network.KhmerLyricsTranslator
+import com.example.network.KhmerTranslationResult
 import com.example.network.LinkContentType
 import com.example.network.LinkImportService
 import com.example.network.LinkInspectResult
@@ -45,18 +48,25 @@ import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
 import com.example.playback.TewwAudioEffectsEngine
+import com.example.ui.components.KhmerTranslationUiState
 import com.example.ui.theme.GlassThemeId
+import com.example.ui.theme.KhmerFontOption
+import com.example.ui.theme.LyricsAnimationStyle
+import com.example.ui.theme.PlayerSkinId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 enum class TewwTab(val index: Int) {
     HOME(0),
@@ -153,6 +163,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val newPipeEngine = NewPipeMusicEngine()
     private val linkImportService = LinkImportService(newPipeEngine)
     private val lyricsFetchService = LyricsFetchService()
+    private val khmerTranslator = KhmerLyricsTranslator(
+        cacheFile = File(application.filesDir, "khmer_lyrics_cache_v1.json")
+    )
     private val downloadEngine = DownloadManagerEngine.getInstance(application)
     private val selfHostedClient = SelfHostedServerClient()
     private val updateChecker = GitHubUpdateChecker()
@@ -257,6 +270,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val _lyricsFetchState = MutableStateFlow(LyricsFetchUiState())
     val lyricsFetchState: StateFlow<LyricsFetchUiState> = _lyricsFetchState.asStateFlow()
 
+    private val _khmerTranslationState = MutableStateFlow(KhmerTranslationUiState())
+    val khmerTranslationState: StateFlow<KhmerTranslationUiState> = _khmerTranslationState.asStateFlow()
+
     private val _storageBytes = MutableStateFlow(0L)
     val storageBytes: StateFlow<Long> = _storageBytes.asStateFlow()
 
@@ -265,6 +281,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     private var sleepTimerJob: Job? = null
     private var lyricsFetchJob: Job? = null
+    private var khmerTranslateJob: Job? = null
     private val autoFetchedLyricsKeys = mutableSetOf<String>()
 
     init {
@@ -289,6 +306,34 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                         if (existing.isNullOrBlank()) {
                             fetchLyricsOnline(activeSong, force = false)
                         }
+                    }
+                }
+        }
+        // Automatically translate active track lyrics to Khmer (ខ្មែរ) whenever Inline Translation is ON
+        viewModelScope.launch {
+            combine(
+                playbackState.map { it.currentSong },
+                _lyricsFetchState.map { it.liveLyricsBySongKey },
+                preferences.map { it.inlineKhmerTranslation }
+            ) { activeSong, liveMap, enabled ->
+                if (!enabled || activeSong == null) {
+                    Triple<String?, String?, Boolean>(null, null, enabled)
+                } else {
+                    val key = songLyricsKey(activeSong)
+                    val lyrics = liveMap[key]?.takeIf { it.isNotBlank() }
+                        ?: activeSong.lyricsText?.takeIf { it.isNotBlank() }
+                    Triple(key, lyrics, true)
+                }
+            }
+                .distinctUntilChanged()
+                .collect { (songKey, rawLyrics, enabled) ->
+                    if (!enabled || songKey == null || rawLyrics.isNullOrBlank()) {
+                        if (!enabled) {
+                            khmerTranslateJob?.cancel()
+                            _khmerTranslationState.update { it.copy(isTranslating = false, errorMessage = null) }
+                        }
+                    } else {
+                        translateLyricsToKhmer(songKey, rawLyrics, forceRefresh = false)
                     }
                 }
         }
@@ -1389,10 +1434,132 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setPlayerSkin(skin: PlayerSkinId) {
+        viewModelScope.launch {
+            settingsStore.setPlayerSkin(skin)
+            _snackbarMessage.value = "Player skin: ${skin.displayName}"
+        }
+    }
+
+    fun setSyncAppThemeWithAlbumArt(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setSyncAppThemeWithAlbumArt(enabled)
+        }
+    }
+
+    fun setClassicGlassVinylMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setClassicGlassVinylMode(enabled)
+        }
+    }
+
+    fun setLyricsAnimationStyle(style: LyricsAnimationStyle) {
+        viewModelScope.launch {
+            settingsStore.setLyricsAnimationStyle(style)
+            _snackbarMessage.value = "Lyrics animation: ${style.displayName}"
+        }
+    }
+
+    fun setKhmerFontOption(option: KhmerFontOption) {
+        viewModelScope.launch {
+            settingsStore.setKhmerFontOption(option)
+            _snackbarMessage.value = "Khmer font: ${option.displayName}"
+        }
+    }
+
+    fun setInlineKhmerTranslation(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setInlineKhmerTranslation(enabled)
+            if (enabled) {
+                val activeSong = playbackState.value.currentSong
+                if (activeSong != null) {
+                    val key = songLyricsKey(activeSong)
+                    val raw = _lyricsFetchState.value.liveLyricsBySongKey[key]?.takeIf { it.isNotBlank() }
+                        ?: activeSong.lyricsText?.takeIf { it.isNotBlank() }
+                    if (!raw.isNullOrBlank()) {
+                        translateLyricsToKhmer(key, raw, forceRefresh = false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun setLyricsOffsetMs(offsetMs: Long) {
+        viewModelScope.launch {
+            settingsStore.setLyricsOffsetMs(offsetMs)
+        }
+    }
+
+    fun setReducedMotion(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setReducedMotion(enabled)
+        }
+    }
+
+    fun retryKhmerTranslation() {
+        val activeSong = playbackState.value.currentSong ?: return
+        val key = songLyricsKey(activeSong)
+        val raw = _lyricsFetchState.value.liveLyricsBySongKey[key]?.takeIf { it.isNotBlank() }
+            ?: activeSong.lyricsText?.takeIf { it.isNotBlank() }
+            ?: return
+        translateLyricsToKhmer(key, raw, forceRefresh = true)
+    }
+
+    private fun translateLyricsToKhmer(songKey: String, rawLyrics: String, forceRefresh: Boolean) {
+        val parsed = LyricsParser.parse(rawLyrics)
+        if (parsed.lines.isEmpty()) return
+
+        khmerTranslateJob?.cancel()
+        khmerTranslateJob = viewModelScope.launch {
+            _khmerTranslationState.value = KhmerTranslationUiState(
+                songKey = songKey,
+                isTranslating = true,
+                translation = _khmerTranslationState.value.takeIf { it.songKey == songKey }?.translation,
+                alreadyInKhmer = false,
+                errorMessage = null
+            )
+            when (
+                val res = khmerTranslator.translateLinesToKhmer(
+                    songKey = songKey,
+                    lines = parsed.lines.map { it.text },
+                    forceRefresh = forceRefresh
+                )
+            ) {
+                is KhmerTranslationResult.Success -> {
+                    _khmerTranslationState.value = KhmerTranslationUiState(
+                        songKey = songKey,
+                        isTranslating = false,
+                        translation = res.translation,
+                        alreadyInKhmer = false,
+                        errorMessage = null
+                    )
+                }
+                is KhmerTranslationResult.AlreadyInKhmer -> {
+                    _khmerTranslationState.value = KhmerTranslationUiState(
+                        songKey = songKey,
+                        isTranslating = false,
+                        translation = res.translation,
+                        alreadyInKhmer = true,
+                        errorMessage = null
+                    )
+                }
+                is KhmerTranslationResult.Error -> {
+                    _khmerTranslationState.value = KhmerTranslationUiState(
+                        songKey = songKey,
+                        isTranslating = false,
+                        translation = null,
+                        alreadyInKhmer = false,
+                        errorMessage = res.message
+                    )
+                }
+            }
+        }
+    }
+
     fun setDarkMode(enabled: Boolean) {
         viewModelScope.launch {
             settingsStore.setDarkMode(enabled)
-            _snackbarMessage.value = if (enabled) "Midnight Glass theme on" else "Arctic Glass theme on"
+            _snackbarMessage.value = if (enabled) "Midnight Dark theme on" else "Arctic Light theme on"
         }
     }
 
@@ -1486,6 +1653,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         sleepTimerJob?.cancel()
         lyricsFetchJob?.cancel()
+        khmerTranslateJob?.cancel()
         apkUpdateDownloader.release()
         playerController.release()
         super.onCleared()

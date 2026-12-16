@@ -305,6 +305,43 @@ fun ReleasesScreen(
             }
         }
 
+        // Built-in v2.5.0 Release Highlights Card
+        item(key = "releases_v250_highlights") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(c.card)
+                    .border(1.dp, c.accent.copy(alpha = 0.42f), RoundedCornerShape(26.dp))
+                    .padding(20.dp)
+                    .testTag("release_v250_notes_card")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatusPill(label = "v${BuildConfig.VERSION_NAME}", bgColor = c.accent, textColor = c.onAccent)
+                    StatusPill(label = "Current Build", bgColor = c.softTint, textColor = c.accent)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "What's New in TEWW Music v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.text
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "• 6 Now Playing Player Skins (Classic Glass, Pop Sticker, Full-Bleed, Arc Halo, Vinyl Turntable Analog, Editorial Mono) + 3-Column Sideways Studio Mode\n" +
+                        "• AMOLED True Black & Material You Dynamic Album-Art theming with full app glow sync\n" +
+                        "• 5 Synced Lyrics Animations (Slide Up, Blur Fade, grapheme-safe Karaoke Fill, Typewriter, Pop Zoom) + manual timing offset & Reduced Motion\n" +
+                        "• Bundled full-Unicode Khmer fonts (Kantumruy Pro, Noto Sans Khmer, Koulen, Dangrek)\n" +
+                        "• Real-time 130+ language to Khmer (ខ្មែរ) inline lyrics translation with floating 1-tap pill & 200-song offline cache",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted
+                )
+            }
+        }
+
         if (releasesState.isLoading && releasesState.releases.isEmpty()) {
             item(key = "releases_loading") {
                 Box(

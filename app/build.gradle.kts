@@ -19,8 +19,8 @@ android {
     applicationId = APP_ID
     minSdk = 24
     targetSdk = 36
-    versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 8
-    versionName = System.getenv("VERSION_NAME") ?: "2.4.0"
+    versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 9
+    versionName = System.getenv("VERSION_NAME") ?: "2.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

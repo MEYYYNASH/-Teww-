@@ -83,7 +83,7 @@ fun GlassThemePickerSection(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Glass Themes",
+                    text = "App Themes",
                     style = MaterialTheme.typography.titleLarge,
                     color = c.text
                 )
@@ -101,7 +101,7 @@ fun GlassThemePickerSection(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "5 THEMES",
+                    text = "${GlassThemeId.entries.size} THEMES",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.accent
                 )

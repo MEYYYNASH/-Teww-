@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -87,6 +88,7 @@ import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.rememberArtworkGlowPalette
 import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.components.OpenSourceLicensesDialog
+import com.example.ui.components.SkinPickerBottomSheet
 import com.example.ui.components.TracklistImportSheet
 import com.example.network.ApkUpdateDownloader
 import com.example.network.LinkImportService
@@ -100,6 +102,8 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SelfHostedScreen
 import com.example.ui.screens.TewwSplashScreen
 import com.example.ui.screens.YouTubeScreen
+import com.example.ui.theme.DynamicGlassAccent
+import com.example.ui.theme.LocalDynamicGlassAccent
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.TewwAppTheme
 import com.example.ui.theme.TewwGlassBackdrop
@@ -162,10 +166,12 @@ fun TewwApp(
     val sleepTimerSeconds by viewModel.sleepTimerSeconds.collectAsStateWithLifecycle()
     val sleepTimerEndOfTrack by viewModel.sleepTimerEndOfTrack.collectAsStateWithLifecycle()
     val lyricsFetchState by viewModel.lyricsFetchState.collectAsStateWithLifecycle()
+    val khmerTranslationState by viewModel.khmerTranslationState.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
     var showTracklistSheet by remember { mutableStateOf(false) }
+    var showProfileSkinPicker by remember { mutableStateOf(false) }
     var tracklistNameInput by remember { mutableStateOf("") }
     var tracklistBodyInput by remember { mutableStateOf("") }
     var songToRemove by remember { mutableStateOf<SongEntity?>(null) }
@@ -332,22 +338,38 @@ fun TewwApp(
         latest?.takeIf { it.isNewerThanInstalled }
     }
 
-    TewwAppTheme(glassTheme = preferences.glassTheme) {
+    val activeSong = playbackState.currentSong
+    val activeMusicPalette = if (activeSong != null) {
+        rememberArtworkGlowPalette(
+            artworkPath = activeSong.artworkPath,
+            fallbackHue = activeSong.hue,
+            isDark = preferences.glassTheme.isDark
+        )
+    } else null
+
+    val shouldSyncAmbient = preferences.syncAppThemeWithAlbumArt || preferences.glassTheme.isDynamicAlbumArt
+
+    TewwAppTheme(
+        glassTheme = preferences.glassTheme,
+        dynamicPrimary = activeMusicPalette?.primaryGlow,
+        dynamicSecondary = activeMusicPalette?.secondaryGlow,
+        syncWithAlbumArt = shouldSyncAmbient
+    ) {
         val c = LocalTewwColors.current
-        val activeSong = playbackState.currentSong
         val hasMiniPlayer = activeSong != null
         val bottomContentPadding = if (hasMiniPlayer) 188.dp else 112.dp
-        val activeMusicPalette = if (activeSong != null) {
-            rememberArtworkGlowPalette(
-                artworkPath = activeSong.artworkPath,
-                fallbackHue = activeSong.hue,
-                isDark = c.isDark
-            )
-        } else null
 
+        CompositionLocalProvider(
+            LocalDynamicGlassAccent provides DynamicGlassAccent(
+                primary = if (shouldSyncAmbient) activeMusicPalette?.primaryGlow else null,
+                secondary = if (shouldSyncAmbient) activeMusicPalette?.secondaryGlow else null,
+                onPrimary = if (shouldSyncAmbient) activeMusicPalette?.onGlow else null
+            )
+        ) {
         TewwGlassBackdrop(
             musicOrbPrimary = activeMusicPalette?.primaryGlow,
-            musicOrbSecondary = activeMusicPalette?.secondaryGlow
+            musicOrbSecondary = activeMusicPalette?.secondaryGlow,
+            showAmbientGlow = shouldSyncAmbient
         ) {
             Scaffold(
                 containerColor = Color.Transparent,
@@ -641,9 +663,15 @@ fun TewwApp(
                                 onOpenReleases = { viewModel.openProfileSubScreen(ProfileSubScreen.RELEASES) },
                                 onOpenDownloads = { viewModel.openProfileSubScreen(ProfileSubScreen.DOWNLOADS) },
                                 onOpenSelfHosted = { viewModel.openProfileSubScreen(ProfileSubScreen.SELF_HOSTED) },
+                                onOpenSkinPicker = { showProfileSkinPicker = true },
                                 onScanFolder = { folderPickerLauncher.launch(null) },
                                 onSelectGlassTheme = viewModel::setGlassTheme,
                                 onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
+                                onToggleInlineKhmer = viewModel::setInlineKhmerTranslation,
+                                onSelectLyricsAnimation = viewModel::setLyricsAnimationStyle,
+                                onSelectKhmerFont = viewModel::setKhmerFontOption,
+                                onAdjustLyricsOffsetMs = viewModel::setLyricsOffsetMs,
+                                onToggleReducedMotion = viewModel::setReducedMotion,
                                 onToggleGaplessPlayback = viewModel::setGaplessPlayback,
                                 onSelectCrossfadeSeconds = viewModel::setCrossfadeSeconds,
                                 onPinMiniPlayerWidget = {
@@ -734,14 +762,12 @@ fun TewwApp(
             ) {
                 NowPlayingSheet(
                     playbackState = playbackState,
-                    keepScreenAwake = preferences.keepScreenAwakeInPlayer,
+                    preferences = preferences,
                     sleepTimerSeconds = sleepTimerSeconds,
                     sleepTimerEndOfTrack = sleepTimerEndOfTrack,
-                    crossfadeSeconds = preferences.crossfadeSeconds,
-                    gaplessPlayback = preferences.gaplessPlayback,
-                    eqSettings = preferences.eqSettings,
                     eqHardwareInfo = eqHardwareInfo,
                     lyricsFetchState = lyricsFetchState,
+                    khmerTranslationState = khmerTranslationState,
                     dynamicPaletteOverride = activeMusicPalette,
                     onClose = viewModel::closeNowPlaying,
                     onTogglePlayPause = viewModel::togglePlayPause,
@@ -762,6 +788,14 @@ fun TewwApp(
                     onToggleGapless = viewModel::setGaplessPlayback,
                     onSetSleepTimer = viewModel::setSleepTimer,
                     onUpdateEqSettings = viewModel::updateEqSettings,
+                    onSelectPlayerSkin = viewModel::setPlayerSkin,
+                    onSelectAppTheme = viewModel::setGlassTheme,
+                    onToggleSyncAppTheme = viewModel::setSyncAppThemeWithAlbumArt,
+                    onToggleClassicVinylMode = viewModel::setClassicGlassVinylMode,
+                    onSelectLyricsAnimation = viewModel::setLyricsAnimationStyle,
+                    onAdjustLyricsOffsetMs = viewModel::setLyricsOffsetMs,
+                    onToggleInlineKhmer = viewModel::setInlineKhmerTranslation,
+                    onRetryKhmerTranslation = viewModel::retryKhmerTranslation,
                     onFetchLyricsOnline = { song, force ->
                         viewModel.fetchLyricsOnline(song, force = force)
                     },
@@ -778,6 +812,25 @@ fun TewwApp(
                         lrcTargetSongId = songId
                         lrcFileLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     }
+                )
+            }
+
+            // Profile Skin Picker Bottom Sheet
+            AnimatedVisibility(
+                visible = showProfileSkinPicker,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160))
+            ) {
+                SkinPickerBottomSheet(
+                    selectedSkin = preferences.playerSkin,
+                    selectedAppTheme = preferences.glassTheme,
+                    syncAppThemeWithAlbumArt = preferences.syncAppThemeWithAlbumArt,
+                    primaryGlow = activeMusicPalette?.primaryGlow ?: c.accent,
+                    secondaryGlow = activeMusicPalette?.secondaryGlow ?: c.accentSecondary,
+                    onSelectSkin = viewModel::setPlayerSkin,
+                    onSelectAppTheme = viewModel::setGlassTheme,
+                    onToggleSyncAppTheme = viewModel::setSyncAppThemeWithAlbumArt,
+                    onDismiss = { showProfileSkinPicker = false }
                 )
             }
 
@@ -848,6 +901,7 @@ fun TewwApp(
                     }
                 )
             }
+        }
         }
 
         // Dialogs

@@ -7,9 +7,13 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.GlassThemeId
+import com.example.ui.theme.KhmerFontOption
+import com.example.ui.theme.LyricsAnimationStyle
+import com.example.ui.theme.PlayerSkinId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -37,6 +41,14 @@ data class EqSettings(
 
 data class UserPreferences(
     val glassTheme: GlassThemeId = GlassThemeId.MIDNIGHT,
+    val playerSkin: PlayerSkinId = PlayerSkinId.CLASSIC_GLASS,
+    val syncAppThemeWithAlbumArt: Boolean = true,
+    val classicGlassVinylMode: Boolean = false,
+    val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.SLIDE_UP,
+    val khmerFontOption: KhmerFontOption = KhmerFontOption.KANTUMRUY_PRO,
+    val inlineKhmerTranslation: Boolean = false,
+    val lyricsOffsetMs: Long = 0L,
+    val reducedMotion: Boolean = false,
     val darkMode: Boolean = true,
     val saveCopyToLibrary: Boolean = true,
     val exportToMusicFolder: Boolean = true,
@@ -56,6 +68,14 @@ data class UserPreferences(
 class SettingsDataStore(private val context: Context) {
     private object Keys {
         val GLASS_THEME = stringPreferencesKey("glass_theme_id_v1")
+        val PLAYER_SKIN = stringPreferencesKey("player_skin_id_v1")
+        val SYNC_APP_THEME_ART = booleanPreferencesKey("sync_app_theme_album_art_v1")
+        val CLASSIC_VINYL_MODE = booleanPreferencesKey("classic_glass_vinyl_mode_v1")
+        val LYRICS_ANIMATION = stringPreferencesKey("lyrics_animation_style_v1")
+        val KHMER_FONT = stringPreferencesKey("khmer_lyrics_font_v1")
+        val INLINE_KHMER_TRANSLATION = booleanPreferencesKey("inline_khmer_translation_v1")
+        val LYRICS_OFFSET_MS = longPreferencesKey("lyrics_timing_offset_ms_v1")
+        val REDUCED_MOTION = booleanPreferencesKey("lyrics_reduced_motion_v1")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled_v2")
         val SAVE_COPY = booleanPreferencesKey("save_copy_to_library")
         val EXPORT_MUSIC_FOLDER = booleanPreferencesKey("export_to_music_folder")
@@ -87,6 +107,14 @@ class SettingsDataStore(private val context: Context) {
 
         UserPreferences(
             glassTheme = resolvedTheme,
+            playerSkin = PlayerSkinId.fromId(prefs[Keys.PLAYER_SKIN]),
+            syncAppThemeWithAlbumArt = prefs[Keys.SYNC_APP_THEME_ART] ?: true,
+            classicGlassVinylMode = prefs[Keys.CLASSIC_VINYL_MODE] ?: false,
+            lyricsAnimationStyle = LyricsAnimationStyle.fromId(prefs[Keys.LYRICS_ANIMATION]),
+            khmerFontOption = KhmerFontOption.fromId(prefs[Keys.KHMER_FONT]),
+            inlineKhmerTranslation = prefs[Keys.INLINE_KHMER_TRANSLATION] ?: false,
+            lyricsOffsetMs = (prefs[Keys.LYRICS_OFFSET_MS] ?: 0L).coerceIn(-5000L, 5000L),
+            reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
             darkMode = resolvedTheme.isDark,
             saveCopyToLibrary = prefs[Keys.SAVE_COPY] ?: true,
             exportToMusicFolder = prefs[Keys.EXPORT_MUSIC_FOLDER] ?: true,
@@ -114,6 +142,38 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.GLASS_THEME] = themeId.id
             it[Keys.DARK_MODE] = themeId.isDark
         }
+    }
+
+    suspend fun setPlayerSkin(skinId: PlayerSkinId) {
+        context.tewwDataStore.edit { it[Keys.PLAYER_SKIN] = skinId.id }
+    }
+
+    suspend fun setSyncAppThemeWithAlbumArt(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.SYNC_APP_THEME_ART] = enabled }
+    }
+
+    suspend fun setClassicGlassVinylMode(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.CLASSIC_VINYL_MODE] = enabled }
+    }
+
+    suspend fun setLyricsAnimationStyle(style: LyricsAnimationStyle) {
+        context.tewwDataStore.edit { it[Keys.LYRICS_ANIMATION] = style.id }
+    }
+
+    suspend fun setKhmerFontOption(option: KhmerFontOption) {
+        context.tewwDataStore.edit { it[Keys.KHMER_FONT] = option.id }
+    }
+
+    suspend fun setInlineKhmerTranslation(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.INLINE_KHMER_TRANSLATION] = enabled }
+    }
+
+    suspend fun setLyricsOffsetMs(offsetMs: Long) {
+        context.tewwDataStore.edit { it[Keys.LYRICS_OFFSET_MS] = offsetMs.coerceIn(-5000L, 5000L) }
+    }
+
+    suspend fun setReducedMotion(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
     }
 
     suspend fun setDarkMode(enabled: Boolean) {

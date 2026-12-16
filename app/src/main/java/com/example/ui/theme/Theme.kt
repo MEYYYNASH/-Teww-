@@ -1,7 +1,10 @@
 package com.example.ui.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +20,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -48,6 +52,20 @@ data class TewwExtendedColors(
     val segmentedBg: Color
 )
 
+/**
+ * Optional music-driven dynamic accent colors provided from the active playing track
+ * so frosted-glass cards and dynamic gradient borders across the app subtly harmonize
+ * with the current album artwork.
+ */
+@Immutable
+data class DynamicGlassAccent(
+    val primary: Color? = null,
+    val secondary: Color? = null,
+    val onPrimary: Color? = null
+)
+
+val LocalDynamicGlassAccent = staticCompositionLocalOf { DynamicGlassAccent() }
+
 val LocalTewwColors = staticCompositionLocalOf {
     TewwExtendedColors(
         themeId = MidnightGlassPalette.themeId,
@@ -74,10 +92,20 @@ val LocalTewwColors = staticCompositionLocalOf {
 @Composable
 fun TewwAppTheme(
     glassTheme: GlassThemeId = GlassThemeId.MIDNIGHT,
+    dynamicPrimary: Color? = null,
+    dynamicSecondary: Color? = null,
+    syncWithAlbumArt: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val target = paletteForTheme(glassTheme)
-    val spec = tween<Color>(durationMillis = 320, easing = FastOutSlowInEasing)
+    val rawBase = paletteForTheme(glassTheme)
+    val target = if ((glassTheme.isDynamicAlbumArt || syncWithAlbumArt) &&
+        dynamicPrimary != null && dynamicSecondary != null
+    ) {
+        harmonizePaletteWithAlbumArt(rawBase, dynamicPrimary, dynamicSecondary)
+    } else {
+        rawBase
+    }
+    val spec = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
 
     val bg by animateColorAsState(target.bg, spec, label = "bg")
     val card by animateColorAsState(target.card, spec, label = "card")
@@ -165,43 +193,47 @@ fun TewwAppTheme(
 /**
  * Full-screen ambient glass mesh canvas that renders soft, multi-layered radial glow orbs
  * behind every screen so translucent glass cards refract rich color depth.
- * When a track is active, the ambient orbs subtly shift to harmonize with the music's palette.
+ * Respects AMOLED True Black (minimal/optional glow) and syncs with the active album palette when enabled.
  */
 @Composable
 fun TewwGlassBackdrop(
     musicOrbPrimary: Color? = null,
     musicOrbSecondary: Color? = null,
+    showAmbientGlow: Boolean = true,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     val c = LocalTewwColors.current
     val orbSpec = tween<Color>(durationMillis = 700, easing = FastOutSlowInEasing)
     val resolvedPrimary by animateColorAsState(
-        targetValue = musicOrbPrimary ?: c.orbPrimary,
+        targetValue = if (showAmbientGlow && musicOrbPrimary != null) musicOrbPrimary else c.orbPrimary,
         animationSpec = orbSpec,
         label = "backdropPrimaryOrb"
     )
     val resolvedSecondary by animateColorAsState(
-        targetValue = musicOrbSecondary ?: c.orbSecondary,
+        targetValue = if (showAmbientGlow && musicOrbSecondary != null) musicOrbSecondary else c.orbSecondary,
         animationSpec = orbSpec,
         label = "backdropSecondaryOrb"
     )
     val resolvedTertiary by animateColorAsState(
-        targetValue = musicOrbPrimary?.copy(alpha = 0.85f) ?: c.orbTertiary,
+        targetValue = if (showAmbientGlow && musicOrbPrimary != null) musicOrbPrimary.copy(alpha = 0.85f) else c.orbTertiary,
         animationSpec = orbSpec,
         label = "backdropTertiaryOrb"
     )
+
+    val isPureAmoled = c.themeId == GlassThemeId.AMOLED && !showAmbientGlow
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(c.bg)
             .drawBehind {
-                val primaryAlpha = if (c.isDark) 0.28f else 0.24f
-                val secondaryAlpha = if (c.isDark) 0.22f else 0.20f
-                val tertiaryAlpha = if (c.isDark) 0.16f else 0.17f
+                if (isPureAmoled) return@drawBehind
+                val amoledFactor = if (c.themeId == GlassThemeId.AMOLED) 0.42f else 1f
+                val primaryAlpha = (if (c.isDark) 0.28f else 0.24f) * amoledFactor
+                val secondaryAlpha = (if (c.isDark) 0.22f else 0.20f) * amoledFactor
+                val tertiaryAlpha = (if (c.isDark) 0.16f else 0.17f) * amoledFactor
 
-                // Top-left luminous orb
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -215,7 +247,6 @@ fun TewwGlassBackdrop(
                     center = Offset(size.width * 0.14f, size.height * 0.08f)
                 )
 
-                // Mid-right accent orb
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -229,7 +260,6 @@ fun TewwGlassBackdrop(
                     center = Offset(size.width * 0.92f, size.height * 0.42f)
                 )
 
-                // Bottom-left soft halo behind mini player / nav pill
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -248,25 +278,55 @@ fun TewwGlassBackdrop(
 }
 
 /**
- * Reusable frosted-glass card modifier with translucent vertical sheen and top-lit specular border.
+ * Reusable translucent frosted-glass surface with diagonal dynamic gradient borders
+ * that subtly inherit the playing song's dynamic colors (or the active glass theme palette).
  */
 fun Modifier.tewwGlassSurface(
     colors: TewwExtendedColors,
     shape: Shape,
     borderWidth: Dp = 1.dp,
-    strong: Boolean = false
-): Modifier {
+    strong: Boolean = false,
+    accented: Boolean = false
+): Modifier = composed {
+    val dyn = LocalDynamicGlassAccent.current
+    val glowPrimary = dyn.primary ?: colors.accent
+    val glowSecondary = dyn.secondary ?: colors.accentSecondary
+
     val topAlpha = if (strong) {
-        if (colors.isDark) 0.86f else 0.92f
+        if (colors.isDark) 0.84f else 0.90f
     } else {
-        if (colors.isDark) 0.72f else 0.82f
+        if (colors.isDark) 0.64f else 0.76f
     }
     val bottomAlpha = if (strong) {
-        if (colors.isDark) 0.74f else 0.80f
+        if (colors.isDark) 0.72f else 0.78f
     } else {
-        if (colors.isDark) 0.56f else 0.68f
+        if (colors.isDark) 0.48f else 0.62f
     }
-    return this
+
+    val tintAlpha = when {
+        accented && colors.isDark -> 0.18f
+        accented -> 0.12f
+        colors.isDark -> 0.05f
+        else -> 0.04f
+    }
+
+    val borderBrush = Brush.linearGradient(
+        colors = if (accented) {
+            listOf(
+                glowPrimary.copy(alpha = if (colors.isDark) 0.68f else 0.58f),
+                colors.glassHighlight,
+                glowSecondary.copy(alpha = if (colors.isDark) 0.45f else 0.36f)
+            )
+        } else {
+            listOf(
+                colors.glassHighlight,
+                glowPrimary.copy(alpha = if (colors.isDark) 0.24f else 0.18f),
+                colors.border
+            )
+        }
+    )
+
+    this
         .clip(shape)
         .background(
             Brush.verticalGradient(
@@ -276,14 +336,28 @@ fun Modifier.tewwGlassSurface(
                 )
             )
         )
-        .border(
-            width = borderWidth,
-            brush = Brush.verticalGradient(
+        .background(
+            Brush.linearGradient(
                 colors = listOf(
-                    colors.glassHighlight,
-                    colors.border
+                    glowPrimary.copy(alpha = tintAlpha),
+                    glowSecondary.copy(alpha = tintAlpha * 0.55f),
+                    Color.Transparent
                 )
-            ),
+            )
+        )
+        .border(
+            width = if (accented) borderWidth + 0.25.dp else borderWidth,
+            brush = borderBrush,
             shape = shape
         )
 }
+
+/**
+ * Smooth spring-physics layout size transition modifier for expandable glass cards and sheets.
+ */
+fun Modifier.tewwSpringLayout(): Modifier = this.animateContentSize(
+    animationSpec = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+)

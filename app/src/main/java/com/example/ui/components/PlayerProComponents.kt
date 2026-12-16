@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -369,10 +370,10 @@ fun WaveformScrubber(
 }
 
 /**
- * Clean, frameless synced `.lrc` & plain lyrics stage inside the Full Player:
- * - Translucent music-tinted frosted glass surface (no harsh heavy card box)
- * - Silky top & bottom fade-out edge masks so lines melt into the dynamic music backdrop
- * - Spring-animated active lyric focus (scale, glow bar, smooth center scroll) & tap-to-seek
+ * Clean, frameless, Apple Music–style full-canvas synced lyrics stage:
+ * - ZERO card box, ZERO border, ZERO shaded pill behind active lines, ZERO timestamp clutter
+ * - Large, breathable typography floating directly over the living dynamic music backdrop
+ * - Silky top & bottom alpha dissolve edge masks and spring-physics line focus
  */
 @Composable
 fun SyncedLyricsPanel(
@@ -403,211 +404,88 @@ fun SyncedLyricsPanel(
         if (activeIdx >= 0 && parsed.isSynced) {
             listState.animateScrollToItem(
                 index = (activeIdx - 2).coerceAtLeast(0),
-                scrollOffset = -18
+                scrollOffset = -40
             )
         }
     }
 
-    val panelBrush = remember(accentColor, secondaryColor, c.cardOpaque, c.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                accentColor.copy(alpha = if (c.isDark) 0.16f else 0.11f),
-                c.cardOpaque.copy(alpha = if (c.isDark) 0.36f else 0.44f),
-                secondaryColor.copy(alpha = if (c.isDark) 0.14f else 0.09f)
-            )
-        )
-    }
-
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(32.dp))
-            .background(panelBrush)
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        c.glassHighlight.copy(alpha = if (c.isDark) 0.45f else 0.75f),
-                        accentColor.copy(alpha = 0.22f)
-                    )
-                ),
-                shape = RoundedCornerShape(32.dp)
-            )
-            .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag("player_lyrics_panel")
     ) {
-        // Minimal clean floating header bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(accentColor)
-                )
-                Column {
-                    Text(
-                        text = when {
-                            isFetchingLyrics -> "SYNCING LYRICS..."
-                            parsed.isSynced -> "SYNCED LYRICS"
-                            parsed.lines.isNotEmpty() -> "LYRICS"
-                            else -> "ONLINE LYRICS"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp
-                        ),
-                        color = accentColor,
-                        maxLines = 1
-                    )
-                    val badge = lyricsSourceLabel?.takeIf { it.isNotBlank() && !isFetchingLyrics }
-                    if (badge != null) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = c.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = if (c.isDark) 0.22f else 0.14f))
-                        .clickable(enabled = !isFetchingLyrics, onClick = onAutoFetchLyrics)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                        .testTag("lyrics_auto_fetch_button")
-                ) {
-                    Text(
-                        text = if (isFetchingLyrics) "..." else "Sync",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = accentColor
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.55f else 0.72f))
-                        .clickable(enabled = !isFetchingLyrics, onClick = onOpenWebSearch)
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                        .testTag("lyrics_web_search_button")
-                ) {
-                    Text(
-                        text = "Search",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.text
-                    )
-                }
-                if (canSaveForSong) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.55f else 0.72f))
-                            .clickable(onClick = onPickLrcFile)
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                            .testTag("lyrics_pick_file_button")
-                    ) {
-                        Text(
-                            text = ".lrc",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.text
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.55f else 0.72f))
-                            .clickable(onClick = onOpenEditor)
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                            .testTag("lyrics_edit_button")
-                    ) {
-                        Text(
-                            text = if (parsed.lines.isEmpty()) "Add" else "Edit",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.text
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
         if (parsed.lines.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+            val pulseTransition = rememberInfiniteTransition(label = "lyricsFetchPulse")
+            val pulseAlpha by pulseTransition.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 0.95f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(900, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "pulseAlpha"
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                ) {
-                    Text(
-                        text = if (isFetchingLyrics) "Finding synced lyrics..." else "No lyrics yet",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = c.text
-                    )
-                    Text(
-                        text = lyricsStatusMessage
-                            ?: "Auto-fetches live synced lyrics from LRCLIB, NetEase, and Lyrics.ovh.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.muted,
-                        textAlign = TextAlign.Center
-                    )
-                    if (!isFetchingLyrics) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(accentColor, secondaryColor)))
-                                    .clickable(onClick = onAutoFetchLyrics)
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                                    .testTag("lyrics_empty_auto_fetch_button")
-                            ) {
-                                Text(
-                                    text = "Auto-Fetch",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = onAccentColor
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.65f else 0.80f))
-                                    .clickable(onClick = onOpenWebSearch)
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                                    .testTag("lyrics_empty_search_button")
-                            ) {
-                                Text(
-                                    text = "Custom Search",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = c.text
-                                )
-                            }
+                Text(
+                    text = if (isFetchingLyrics) "Finding lyrics..." else "No lyrics available",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = c.text.copy(alpha = if (isFetchingLyrics) pulseAlpha else 0.90f),
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = lyricsStatusMessage
+                        ?: "Synced lyrics auto-load from online sources when available.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted,
+                    textAlign = TextAlign.Center
+                )
+                if (!isFetchingLyrics) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(accentColor, secondaryColor)))
+                                .clickable(onClick = onAutoFetchLyrics)
+                                .padding(horizontal = 20.dp, vertical = 11.dp)
+                                .testTag("lyrics_empty_auto_fetch_button")
+                        ) {
+                            Text(
+                                text = "Fetch Lyrics",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = onAccentColor
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.45f else 0.72f))
+                                .border(1.dp, c.glassHighlight, CircleShape)
+                                .clickable(onClick = onOpenWebSearch)
+                                .padding(horizontal = 18.dp, vertical = 11.dp)
+                                .testTag("lyrics_empty_search_button")
+                        ) {
+                            Text(
+                                text = "Search",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = c.text
+                            )
                         }
                     }
                 }
             }
         } else {
-            // Smooth vertical edge fade mask so lyrics gracefully emerge & dissolve
+            // Pure frameless edge-to-edge typography with silky vertical dissolve masks
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(top = 48.dp, bottom = 120.dp, start = 4.dp, end = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
@@ -616,8 +494,8 @@ fun SyncedLyricsPanel(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.11f to Color.Black,
-                                0.86f to Color.Black,
+                                0.14f to Color.Black,
+                                0.80f to Color.Black,
                                 1.0f to Color.Transparent
                             ),
                             blendMode = BlendMode.DstIn
@@ -631,42 +509,48 @@ fun SyncedLyricsPanel(
                     val lineScale by animateFloatAsState(
                         targetValue = when {
                             !parsed.isSynced -> 1.0f
-                            isActive -> 1.03f
-                            isPast -> 0.94f
-                            else -> 0.96f
+                            isActive -> 1.0f
+                            isPast -> 0.90f
+                            else -> 0.93f
                         },
                         animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            dampingRatio = 0.78f,
                             stiffness = Spring.StiffnessMediumLow
                         ),
-                        label = "lyricScale"
+                        label = "cleanLyricScale"
                     )
                     val lineAlpha by animateFloatAsState(
                         targetValue = when {
-                            !parsed.isSynced -> 0.92f
+                            !parsed.isSynced -> 0.90f
                             isActive -> 1.0f
-                            isPast -> 0.36f
-                            else -> 0.64f
+                            isPast -> 0.22f
+                            else -> 0.48f
                         },
-                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                        label = "lyricAlpha"
-                    )
-                    val pillBg by animateColorAsState(
-                        targetValue = if (isActive) {
-                            accentColor.copy(alpha = if (c.isDark) 0.22f else 0.16f)
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-                        label = "lyricPillBg"
+                        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                        label = "cleanLyricAlpha"
                     )
                     val textColor by animateColorAsState(
-                        targetValue = if (isActive) c.text else c.text.copy(alpha = 0.85f),
-                        animationSpec = tween(durationMillis = 280),
-                        label = "lyricColor"
+                        targetValue = if (isActive) c.text else c.text,
+                        animationSpec = tween(durationMillis = 300),
+                        label = "cleanLyricColor"
                     )
 
-                    Row(
+                    Text(
+                        text = line.text,
+                        style = if (isActive || !parsed.isSynced) {
+                            MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = if (parsed.isSynced) 27.sp else 21.sp,
+                                lineHeight = if (parsed.isSynced) 36.sp else 30.sp,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                            )
+                        } else {
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 23.sp,
+                                lineHeight = 32.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        color = textColor,
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
@@ -675,54 +559,253 @@ fun SyncedLyricsPanel(
                                 alpha = lineAlpha
                                 transformOrigin = TransformOrigin(0f, 0.5f)
                             }
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(pillBg)
-                            .clickable(enabled = line.timeMs != null) {
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                enabled = line.timeMs != null
+                            ) {
                                 line.timeMs?.let(onSeekTo)
                             }
-                            .padding(horizontal = 12.dp, vertical = if (isActive) 10.dp else 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isActive) {
+                            .padding(vertical = 2.dp)
+                    )
+                }
+
+                if (!lyricsSourceLabel.isNullOrBlank()) {
+                    item(key = "lyrics_source_footer") {
+                        Text(
+                            text = "Source · $lyricsSourceLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.muted.copy(alpha = 0.65f),
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Discreet frosted-glass bottom sheet for Lyrics actions (Re-sync, Custom Search, Import .lrc, Edit)
+ * so the main lyrics canvas stays 100% pure and uncluttered.
+ */
+@Composable
+fun LyricsOptionsBottomSheet(
+    sourceLabel: String?,
+    canSaveForSong: Boolean,
+    isFetching: Boolean,
+    lyricsOffsetMs: Long = 0L,
+    animationStyle: com.example.ui.theme.LyricsAnimationStyle = com.example.ui.theme.LyricsAnimationStyle.SLIDE_UP,
+    inlineKhmerEnabled: Boolean = false,
+    onAdjustOffsetMs: (Long) -> Unit = {},
+    onSelectAnimationStyle: (com.example.ui.theme.LyricsAnimationStyle) -> Unit = {},
+    onToggleInlineKhmer: (Boolean) -> Unit = {},
+    onAutoFetch: () -> Unit,
+    onOpenWebSearch: () -> Unit,
+    onPickLrcFile: () -> Unit,
+    onOpenEditor: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(onClick = onDismiss)
+            .testTag("lyrics_options_sheet"),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = c.cardOpaque,
+            border = BorderStroke(1.dp, c.glassHighlight)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(c.border)
+                )
+                Text(
+                    text = "Lyrics Options",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.text
+                )
+                if (!sourceLabel.isNullOrBlank()) {
+                    Text(
+                        text = "Currently loaded: $sourceLabel",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.muted
+                    )
+                }
+
+                // Inline Khmer Translation Quick Toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.segmentedBg.copy(alpha = 0.65f))
+                        .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                        .clickable { onToggleInlineKhmer(!inlineKhmerEnabled) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Inline Khmer (ខ្មែរ) Translation",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = c.text
+                        )
+                        Text(
+                            text = "Translate 130+ languages underneath each line",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    EditorialSwitch(
+                        checked = inlineKhmerEnabled,
+                        onCheckedChange = onToggleInlineKhmer
+                    )
+                }
+
+                // Manual Lyric Timing Offset
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.segmentedBg.copy(alpha = 0.65f))
+                        .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "Timing Offset",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = c.text
+                        )
+                        val offsetLabel = String.format(java.util.Locale.US, "%+.2fs", lyricsOffsetMs / 1000f)
+                        Text(
+                            text = if (lyricsOffsetMs == 0L) "0.00s (Default)" else offsetLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (lyricsOffsetMs != 0L) c.accent else c.muted
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("-0.25s" to -250L, "0s" to 0L, "+0.25s" to 250L).forEach { (label, delta) ->
                             Box(
                                 modifier = Modifier
-                                    .width(3.dp)
-                                    .height(22.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.verticalGradient(listOf(accentColor, secondaryColor))
-                                    )
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
+                                    .background(c.cardOpaque)
+                                    .border(1.dp, c.border, CircleShape)
+                                    .clickable {
+                                        if (delta == 0L) onAdjustOffsetMs(0L)
+                                        else onAdjustOffsetMs(lyricsOffsetMs + delta)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelMedium, color = c.text)
+                            }
                         }
-                        Text(
-                            text = line.text,
-                            style = if (isActive) {
-                                MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 20.sp,
-                                    lineHeight = 27.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            } else {
-                                MaterialTheme.typography.bodyLarge.copy(
-                                    fontSize = 16.sp,
-                                    lineHeight = 23.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            color = textColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (line.timeMs != null && isActive) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                    }
+                }
+
+                // 5 Animation Style Quick Picker
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    com.example.ui.theme.LyricsAnimationStyle.entries.forEach { st ->
+                        val active = st == animationStyle
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) c.accent else c.segmentedBg)
+                                .border(1.dp, if (active) c.accent else c.border, CircleShape)
+                                .clickable { onSelectAnimationStyle(st) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
                             Text(
-                                text = formatDurationMs(line.timeMs),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold
+                                text = st.displayName,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = accentColor
+                                color = if (active) c.onAccent else c.text
                             )
                         }
+                    }
+                }
+
+                EditorialPrimaryButton(
+                    text = if (isFetching) "Searching Online..." else "Re-sync Online Lyrics",
+                    enabled = !isFetching,
+                    onClick = {
+                        onDismiss()
+                        onAutoFetch()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_auto_fetch_button")
+                )
+                EditorialSecondaryButton(
+                    text = "Custom Title / Artist Search",
+                    enabled = !isFetching,
+                    onClick = {
+                        onDismiss()
+                        onOpenWebSearch()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_web_search_button")
+                )
+                if (canSaveForSong) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        EditorialSecondaryButton(
+                            text = "Import .lrc",
+                            onClick = {
+                                onDismiss()
+                                onPickLrcFile()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("lyrics_pick_file_button")
+                        )
+                        EditorialSecondaryButton(
+                            text = "Edit Lyrics",
+                            onClick = {
+                                onDismiss()
+                                onOpenEditor()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("lyrics_edit_button")
+                        )
                     }
                 }
             }

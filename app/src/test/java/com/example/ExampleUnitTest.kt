@@ -6,14 +6,22 @@ import com.example.data.TracklistParser
 import com.example.network.ApkUpdateDownloader
 import com.example.network.DownloadManagerEngine
 import com.example.network.GitHubUpdateChecker
+import com.example.network.KhmerLyricsTranslator
+import com.example.network.KhmerTranslationResult
 import com.example.network.LinkImportService
 import com.example.network.LyricsFetchService
 import com.example.network.NewPipeMusicEngine
+import com.example.network.ScriptFamily
 import com.example.network.StreamHeaderRegistry
 import com.example.network.StreamingProvider
 import com.example.playback.PlaybackService
 import com.example.ui.theme.GlassThemeId
+import com.example.ui.theme.KhmerFontOption
+import com.example.ui.theme.LyricsAnimationStyle
+import com.example.ui.theme.PlayerSkinId
+import com.example.ui.theme.containsKhmerScript
 import com.example.ui.theme.paletteForTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -215,8 +223,8 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun allFiveGlassThemesResolveWithValidPalettes() {
-        assertEquals(5, GlassThemeId.entries.size)
+    fun allAppThemesSkinsAnimationsAndKhmerFontsResolveCleanly() {
+        assertEquals(7, GlassThemeId.entries.size)
         GlassThemeId.entries.forEach { theme ->
             assertEquals(theme, GlassThemeId.fromId(theme.id))
             val pal = paletteForTheme(theme)
@@ -226,6 +234,12 @@ class ExampleUnitTest {
         assertEquals(GlassThemeId.MIDNIGHT, GlassThemeId.fromId("unknown_theme"))
         assertFalse(GlassThemeId.ARCTIC.isDark)
         assertTrue(GlassThemeId.MIDNIGHT.isDark)
+        assertTrue(GlassThemeId.AMOLED.isDark)
+        assertEquals(6, PlayerSkinId.entries.size)
+        assertEquals(5, LyricsAnimationStyle.entries.size)
+        assertEquals(4, KhmerFontOption.entries.size)
+        assertTrue(containsKhmerScript("សុំឱបអូនលើកចុងក្រោយ"))
+        assertFalse(containsKhmerScript("Blinding Lights"))
     }
 
     @Test
@@ -265,5 +279,101 @@ class ExampleUnitTest {
         assertEquals("VannDa", artist)
         assertEquals("Daft Punk", LyricsFetchService.extractPrimaryArtist("Daft Punk, Pharrell Williams"))
         assertEquals("The Weeknd", LyricsFetchService.extractPrimaryArtist("The Weeknd & Ariana Grande"))
+    }
+
+    @Test
+    fun lyricsParserParsesKaraokeWordTagsAndPreservesKhmerGraphemeClusters() {
+        val karaokeLrc = """
+            [00:10.00]<00:10.00>Hello <00:11.00>world <00:12.00>tonight
+            [00:14.00]Next line
+        """.trimIndent()
+        val parsed = LyricsParser.parse(karaokeLrc)
+        assertTrue(parsed.isSynced)
+        assertEquals(2, parsed.lines.size)
+        assertEquals("Hello world tonight", parsed.lines[0].text)
+        assertEquals(3, parsed.lines[0].words.size)
+        assertEquals(10_000L, parsed.lines[0].words[0].startTimeMs)
+        assertEquals(11_000L, parsed.lines[0].words[0].endTimeMs)
+
+        val midProgress = LyricsParser.computeLineProgress(parsed.lines, 0, 11_500L)
+        assertTrue(midProgress in 0.35f..0.75f)
+
+        // Manual timing offset shifts active line lookup
+        assertEquals(1, LyricsParser.findActiveLineIndex(parsed.lines, 13_000L, manualOffsetMs = 1_200L))
+
+        // Khmer subscript (Coeng U+17D2 + consonant) + dependent vowels must never split mid-cluster
+        val khmerClusters = LyricsParser.splitGraphemeClusters("ភ្លៀង")
+        assertTrue(khmerClusters.none { it.startsWith('\u17D2') || it.endsWith('\u17D2') })
+        assertEquals("ភ្លៀង", khmerClusters.joinToString(""))
+        // "ភ្លៀ" is a single syllable stack (ភ + ្ + ល + ៀ) followed by ង -> 2 clusters
+        assertEquals(2, khmerClusters.size)
+    }
+
+    @Test
+    fun khmerTranslatorDetectsScriptsDeduplicatesAndBisectsOnLineDrift() = runBlocking {
+        assertEquals(ScriptFamily.KHMER, KhmerLyricsTranslator.detectScriptFamily("សុំឱបអូនលើកចុងក្រោយ"))
+        assertEquals(ScriptFamily.HANGUL, KhmerLyricsTranslator.detectScriptFamily("사랑해요 오늘 밤"))
+        assertEquals(ScriptFamily.JAPANESE_KANA, KhmerLyricsTranslator.detectScriptFamily("夜に駆ける"))
+        assertEquals(ScriptFamily.CJK, KhmerLyricsTranslator.detectScriptFamily("月亮代表我的心"))
+        assertEquals(ScriptFamily.THAI, KhmerLyricsTranslator.detectScriptFamily("รักเธอตลอดไป"))
+        assertEquals(ScriptFamily.VIETNAMESE, KhmerLyricsTranslator.detectScriptFamily("Em của ngày hôm qua"))
+        assertEquals(ScriptFamily.LATIN, KhmerLyricsTranslator.detectScriptFamily("Under the neon lights"))
+
+        // 1) Pure Khmer lyrics return AlreadyInKhmer without invoking network
+        var calls = 0
+        val khmerOnlyTranslator = KhmerLyricsTranslator(
+            cacheFile = null,
+            batchTranslatorOverride = { _, _ ->
+                calls++
+                error("Should not invoke translator for already-Khmer lyrics")
+            }
+        )
+        val alreadyRes = khmerOnlyTranslator.translateLinesToKhmer(
+            songKey = "khmer-song",
+            lines = listOf("♪", "ពេលដែលមានភ្លៀងធ្លាក់", "ចិត្តនឹកអតីតកាល")
+        )
+        assertTrue(alreadyRes is KhmerTranslationResult.AlreadyInKhmer)
+        assertEquals(0, calls)
+
+        // 2) Mixed-language lyrics with repeated chorus + simulated line-count drift -> recursive bisection recovers 1-to-1 alignment
+        val seenBatches = mutableListOf<Pair<String, List<String>>>()
+        val translator = KhmerLyricsTranslator(
+            cacheFile = null,
+            batchTranslatorOverride = { batch, lang ->
+                seenBatches.add(lang to batch)
+                // Intentionally drift (merge lines) whenever a batch has > 2 lines to test recursive split!
+                if (batch.size > 2) {
+                    listOf("merged_drifted_output")
+                } else {
+                    batch.map { "ខ្មែរ:$it" }
+                }
+            }
+        )
+        val songLines = listOf(
+            "[Instrumental]",
+            "Hello night",
+            "Shine bright",
+            "Hello night", // repeated chorus line -> should be deduplicated
+            "Dream away",
+            "사랑해", // Korean line -> separate script group (ko)
+            "ពេលភ្លៀងធ្លាក់" // already Khmer -> skipped
+        )
+        val res = translator.translateLinesToKhmer("mixed-song", songLines)
+        assertTrue(res is KhmerTranslationResult.Success)
+        val translated = (res as KhmerTranslationResult.Success).translation
+
+        // Instrumental & already-Khmer lines are skipped
+        assertNull(translated.resolveForLine(0, songLines[0]))
+        assertNull(translated.resolveForLine(6, songLines[6]))
+
+        // Every foreign line aligned 1-to-1, including repeated chorus at index 3
+        assertEquals("ខ្មែរ:Hello night", translated.resolveForLine(1, songLines[1]))
+        assertEquals("ខ្មែរ:Shine bright", translated.resolveForLine(2, songLines[2]))
+        assertEquals("ខ្មែរ:Hello night", translated.resolveForLine(3, songLines[3]))
+        assertEquals("ខ្មែរ:Dream away", translated.resolveForLine(4, songLines[4]))
+        assertEquals("ខ្មែរ:사랑해", translated.resolveForLine(5, songLines[5]))
+
+        // Verify Hangul was grouped under "ko"
+        assertTrue(seenBatches.any { it.first == "ko" && it.second == listOf("사랑해") })
     }
 }

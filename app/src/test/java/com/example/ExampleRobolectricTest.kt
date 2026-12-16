@@ -85,4 +85,56 @@ class ExampleRobolectricTest {
     assertFalse(ovhPlain!!.isSynced)
     assertEquals("Lyrics.ovh · Plain", ovhPlain.sourceLabel)
   }
+
+  @Test
+  fun `khmer translation disk cache persists json and evicts lru entries`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val cacheFile = java.io.File(context.cacheDir, "test_khmer_cache_${System.nanoTime()}.json")
+    try {
+      val cache = com.example.network.KhmerTranslationDiskCache(cacheFile, maxEntries = 2)
+      val t1 = com.example.network.KhmerLyricsTranslation(
+        songCacheKey = "k1",
+        byLineIndex = mapOf(0 to "សួស្តី"),
+        byOriginalText = mapOf("hello" to "សួស្តី")
+      )
+      val t2 = com.example.network.KhmerLyricsTranslation(
+        songCacheKey = "k2",
+        byLineIndex = mapOf(0 to "រាត្រីសួស្តី"),
+        byOriginalText = mapOf("good night" to "រាត្រីសួស្តី")
+      )
+      val t3 = com.example.network.KhmerLyricsTranslation(
+        songCacheKey = "k3",
+        byLineIndex = mapOf(0 to "អរគុណ"),
+        byOriginalText = mapOf("thank you" to "អរគុណ")
+      )
+
+      cache.put("k1", t1)
+      cache.put("k2", t2)
+      // Touch k1 so k2 becomes least-recently-used
+      assertEquals("សួស្តី", cache.get("k1")?.resolveForLine(0, "Hello"))
+      cache.put("k3", t3)
+      assertEquals(2, cache.size())
+      assertNull(cache.get("k2"))
+
+      // Reload from disk in a brand-new cache instance
+      val reloaded = com.example.network.KhmerTranslationDiskCache(cacheFile, maxEntries = 2)
+      assertEquals(2, reloaded.size())
+      assertEquals("សួស្តី", reloaded.get("k1")?.resolveForLine(99, "  HELLO  "))
+      assertEquals("អរគុណ", reloaded.get("k3")?.resolveForLine(0, "Thank you"))
+
+      // Verify JSON response parsers for public Google Translate endpoints
+      val gtxBody = """[[["សួស្តីពិភពលោក\n","Hello world\n",null,null,10],["រាត្រីសួស្តី","Good night",null,null,10]],null,"en"]"""
+      assertEquals(
+        "សួស្តីពិភពលោក\nរាត្រីសួស្តី",
+        com.example.network.KhmerLyricsTranslator.parseTranslateSingleResponse(gtxBody)
+      )
+      val clients5Body = """["សួស្តីពិភពលោក"]"""
+      assertEquals(
+        "សួស្តីពិភពលោក",
+        com.example.network.KhmerLyricsTranslator.parseClients5Response(clients5Body)
+      )
+    } finally {
+      cacheFile.delete()
+    }
+  }
 }

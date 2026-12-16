@@ -51,10 +51,14 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.SongEntity
 import com.example.ui.theme.LocalTewwColors
+import com.example.ui.theme.tewwGlassSurface
+import com.example.ui.theme.tewwSpringLayout
+import com.example.ui.theme.titleStyleForText
 
 /**
- * Calm editorial song row (20dp radius white/card row, 12dp gradient/embedded cover,
- * title, artist, and 48dp heart toggle button). Long-press opens row actions.
+ * Calm editorial song row (22dp frosted-glass row with dynamic gradient border,
+ * 12dp gradient/embedded cover, Khmer-safe title, artist, and 48dp heart toggle).
+ * Long-press opens row actions.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -75,12 +79,11 @@ fun EditorialSongRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(if (isCurrent) c.softTint else c.card)
-                .border(
-                    width = 1.dp,
-                    color = if (isCurrent) c.accent.copy(alpha = 0.35f) else c.border,
-                    shape = RoundedCornerShape(20.dp)
+                .tewwSpringLayout()
+                .tewwGlassSurface(
+                    colors = c,
+                    shape = RoundedCornerShape(22.dp),
+                    accented = isCurrent
                 )
                 .combinedClickable(
                     onClick = onPlay,
@@ -102,7 +105,7 @@ fun EditorialSongRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = titleStyleForText(song.title, MaterialTheme.typography.titleMedium),
                     color = if (isCurrent) c.accent else c.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -162,7 +165,7 @@ fun EditorialSongRow(
         DropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
-            containerColor = c.card
+            containerColor = c.cardOpaque
         ) {
             DropdownMenuItem(
                 text = { Text("Edit metadata", color = c.text) },
@@ -190,7 +193,7 @@ fun EditorialSongRow(
 }
 
 /**
- * Clean 20dp radius action row used for "Paste a link", "Import a playlist",
+ * Clean 22dp frosted-glass action row used for "Paste a link", "Import a playlist",
  * "Import tracklist or CSV", etc.
  */
 @Composable
@@ -208,9 +211,11 @@ fun EditorialActionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(c.card)
-            .border(1.dp, c.border, RoundedCornerShape(20.dp))
+            .tewwSpringLayout()
+            .tewwGlassSurface(
+                colors = c,
+                shape = RoundedCornerShape(22.dp)
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically

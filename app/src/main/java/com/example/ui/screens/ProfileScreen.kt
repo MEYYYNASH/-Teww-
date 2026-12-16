@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,11 +41,14 @@ import com.example.ui.components.EditorialActionRow
 import com.example.ui.components.EditorialSwitch
 import com.example.ui.components.FolderIcon
 import com.example.ui.components.GlassThemePickerSection
+import com.example.ui.components.LyricsStudioSettingsCard
 import com.example.ui.components.ServerIcon
 import com.example.ui.components.TagReleaseIcon
 import com.example.ui.components.formatBytesReadable
 import com.example.ui.theme.GlassThemeId
+import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LocalTewwColors
+import com.example.ui.theme.LyricsAnimationStyle
 import com.example.ui.theme.tewwGlassSurface
 
 @Composable
@@ -57,9 +63,15 @@ fun ProfileScreen(
     onOpenReleases: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenSelfHosted: () -> Unit,
+    onOpenSkinPicker: () -> Unit,
     onScanFolder: () -> Unit,
     onSelectGlassTheme: (GlassThemeId) -> Unit,
     onToggleAutoFetchLyrics: (Boolean) -> Unit,
+    onToggleInlineKhmer: (Boolean) -> Unit,
+    onSelectLyricsAnimation: (LyricsAnimationStyle) -> Unit,
+    onSelectKhmerFont: (KhmerFontOption) -> Unit,
+    onAdjustLyricsOffsetMs: (Long) -> Unit,
+    onToggleReducedMotion: (Boolean) -> Unit,
     onToggleGaplessPlayback: (Boolean) -> Unit,
     onSelectCrossfadeSeconds: (Int) -> Unit,
     onPinMiniPlayerWidget: () -> Unit,
@@ -90,13 +102,13 @@ fun ProfileScreen(
         item(key = "profile_header") {
             Column {
                 Text(
-                    text = "GLASS EDITION · v${BuildConfig.VERSION_NAME}",
+                    text = "STUDIO EDITION · v${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.accent
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Profile",
+                    text = "Profile & Settings",
                     style = MaterialTheme.typography.displaySmall,
                     color = c.text
                 )
@@ -125,7 +137,7 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME} \u00B7 ${preferences.glassTheme.displayName}",
+                            text = "v${BuildConfig.VERSION_NAME} \u00B7 ${preferences.playerSkin.displayName}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.muted
                         )
@@ -157,11 +169,50 @@ fun ProfileScreen(
             }
         }
 
-        // 5 Glassmorphism Themes Picker
+        // App Themes Picker (Light, Dark, AMOLED True Black, Dynamic Art + Glass Editions)
         item(key = "profile_glass_themes") {
             GlassThemePickerSection(
                 selectedTheme = preferences.glassTheme,
                 onSelectTheme = onSelectGlassTheme
+            )
+        }
+
+        // 6 Now Playing Player Skins Entry Row
+        item(key = "profile_player_skins_row") {
+            EditorialActionRow(
+                title = "Now Playing Player Skins",
+                subtitle = "${preferences.playerSkin.displayName} · 6 studio skins & Dynamic Album Glow",
+                onClick = onOpenSkinPicker,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = "Player skins",
+                        tint = c.accent
+                    )
+                },
+                modifier = Modifier.testTag("profile_open_skin_picker_row")
+            )
+        }
+
+        // Dedicated Settings > Lyrics Section (5 Animations, Khmer Fonts, Inline Khmer Translation, Offset, Reduced Motion)
+        item(key = "profile_lyrics_header") {
+            Text(
+                text = "SETTINGS · LYRICS & ខ្មែរ TRANSLATION",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+
+        item(key = "profile_lyrics_studio_card") {
+            LyricsStudioSettingsCard(
+                preferences = preferences,
+                onToggleAutoFetchLyrics = onToggleAutoFetchLyrics,
+                onToggleInlineKhmer = onToggleInlineKhmer,
+                onSelectAnimationStyle = onSelectLyricsAnimation,
+                onSelectKhmerFont = onSelectKhmerFont,
+                onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
+                onToggleReducedMotion = onToggleReducedMotion
             )
         }
 
@@ -181,7 +232,7 @@ fun ProfileScreen(
                 subtitle = if (hasNewRelease && latestTag != null) {
                     "New version $latestTag ready to download"
                 } else {
-                    "Version history, changelogs & direct APK links"
+                    "v${BuildConfig.VERSION_NAME} changelog & direct APK releases"
                 },
                 onClick = onOpenReleases,
                 leadingIcon = { TagReleaseIcon(tint = c.accent, size = 20.dp) },
@@ -288,18 +339,6 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
             ) {
-                ProfileToggleRow(
-                    title = "Auto-Fetch Synced Lyrics",
-                    subtitle = "Automatically fetch timestamped lyrics from LRCLIB, NetEase & Lyrics.ovh",
-                    checked = preferences.autoFetchLyrics,
-                    onCheckedChange = onToggleAutoFetchLyrics,
-                    switchTag = "settings_auto_lyrics_switch"
-                )
-                HorizontalDivider(
-                    color = c.border,
-                    thickness = 1.dp,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
                 ProfileToggleRow(
                     title = "Gapless Playback",
                     subtitle = "Seamless track transitions with zero silence gap",

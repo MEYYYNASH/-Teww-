@@ -1,19 +1,44 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.abs
 
+/**
+ * Coordinated App Themes including Light, Dark, AMOLED True Black, Material You Dynamic Album-Art,
+ * and curated Glass Editions.
+ */
 enum class GlassThemeId(
     val id: String,
     val displayName: String,
     val subtitle: String,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val isDynamicAlbumArt: Boolean = false
 ) {
     MIDNIGHT(
         id = "midnight_glass",
-        displayName = "Midnight Glass",
+        displayName = "Midnight Dark",
         subtitle = "Obsidian & Violet Haze",
         isDark = true
+    ),
+    AMOLED(
+        id = "amoled_black",
+        displayName = "AMOLED Black",
+        subtitle = "Pure #000000 True OLED",
+        isDark = true
+    ),
+    DYNAMIC_ART(
+        id = "dynamic_album_art",
+        displayName = "Dynamic Art",
+        subtitle = "Material You Album Palette",
+        isDark = true,
+        isDynamicAlbumArt = true
+    ),
+    ARCTIC(
+        id = "arctic_glass",
+        displayName = "Arctic Light",
+        subtitle = "Frosted Ice & Sapphire",
+        isDark = false
     ),
     AURORA(
         id = "aurora_glass",
@@ -32,17 +57,103 @@ enum class GlassThemeId(
         displayName = "Sakura Glass",
         subtitle = "Velvet Berry & Rose Quartz",
         isDark = true
-    ),
-    ARCTIC(
-        id = "arctic_glass",
-        displayName = "Arctic Glass",
-        subtitle = "Frosted Ice & Sapphire",
-        isDark = false
     );
 
     companion object {
         fun fromId(raw: String?): GlassThemeId =
             entries.firstOrNull { it.id == raw } ?: MIDNIGHT
+    }
+}
+
+/**
+ * 6 Distinct Coordinated Now Playing Player Skins.
+ */
+enum class PlayerSkinId(
+    val id: String,
+    val displayName: String,
+    val tagline: String,
+    val badge: String
+) {
+    CLASSIC_GLASS(
+        id = "classic_glass",
+        displayName = "Classic Glass",
+        tagline = "Liquid frost pills, morphing lyric box & vinyl toggle",
+        badge = "LIQUID"
+    ),
+    POP_STICKER(
+        id = "pop_sticker",
+        displayName = "Pop Sticker",
+        tagline = "Cream & lilac paper, ink borders & neon-lime sticker",
+        badge = "NEO-POP"
+    ),
+    FULL_BLEED(
+        id = "full_bleed",
+        displayName = "Full-Bleed",
+        tagline = "Edge-to-edge album artwork & deep glowing gradient",
+        badge = "IMMERSIVE"
+    ),
+    ARC_HALO(
+        id = "arc_halo",
+        displayName = "Arc Halo",
+        tagline = "Curved portrait arch & concave Bezier arc scrubber",
+        badge = "HALO"
+    ),
+    VINYL_ANALOG(
+        id = "vinyl_analog",
+        displayName = "Vinyl Analog",
+        tagline = "Brushed gold, inertia platter, strobe dots & tonearm",
+        badge = "STUDIO"
+    ),
+    EDITORIAL_MONO(
+        id = "editorial_mono",
+        displayName = "Editorial Mono",
+        tagline = "Swiss gallery hairline frame & razor matte contrast",
+        badge = "SWISS"
+    );
+
+    companion object {
+        fun fromId(raw: String?): PlayerSkinId =
+            entries.firstOrNull { it.id == raw } ?: CLASSIC_GLASS
+    }
+}
+
+/**
+ * 5 Selectable Synced Lyrics Animation Styles (working across all 6 player skins + Sideways mode).
+ */
+enum class LyricsAnimationStyle(
+    val id: String,
+    val displayName: String,
+    val description: String
+) {
+    SLIDE_UP(
+        id = "slide_up",
+        displayName = "Slide Up",
+        description = "Smooth spring lift and vertical glide"
+    ),
+    BLUR_FADE(
+        id = "blur_fade",
+        displayName = "Blur Fade",
+        description = "Inactive lines softly blur while active sharpens"
+    ),
+    KARAOKE_FILL(
+        id = "karaoke_fill",
+        displayName = "Karaoke Fill",
+        description = "Grapheme-safe left-to-right real-time highlight fill"
+    ),
+    TYPEWRITER(
+        id = "typewriter",
+        displayName = "Typewriter",
+        description = "Smooth character reveal with glowing cursor"
+    ),
+    POP_ZOOM(
+        id = "pop_zoom",
+        displayName = "Pop Zoom",
+        description = "Energetic bouncy spring scale-up on active line"
+    );
+
+    companion object {
+        fun fromId(raw: String?): LyricsAnimationStyle =
+            entries.firstOrNull { it.id == raw } ?: SLIDE_UP
     }
 }
 
@@ -67,7 +178,7 @@ data class TewwPalette(
     val segmentedBg: Color
 )
 
-/** 1. Midnight Glass — Obsidian OLED + Electric Violet & Sky Cyan frost */
+/** 1. Midnight Dark — Obsidian OLED + Electric Violet & Sky Cyan frost */
 val MidnightGlassPalette = TewwPalette(
     themeId = GlassThemeId.MIDNIGHT,
     isDark = true,
@@ -89,7 +200,51 @@ val MidnightGlassPalette = TewwPalette(
     segmentedBg = Color(0x881C1E38)
 )
 
-/** 2. Aurora Glass — Deep Forest Abyss + Emerald & Electric Aqua northern lights */
+/** 2. AMOLED True Black — Pure #000000 zero-glow OLED black with crisp silver-cyan accents */
+val AmoledBlackPalette = TewwPalette(
+    themeId = GlassThemeId.AMOLED,
+    isDark = true,
+    bg = Color(0xFF000000),
+    card = Color(0xCC0A0A0E),
+    cardOpaque = Color(0xFF0A0A0E),
+    border = Color(0x33FFFFFF),
+    glassHighlight = Color(0x28FFFFFF),
+    orbPrimary = Color(0xFF27272A),
+    orbSecondary = Color(0xFF18181B),
+    orbTertiary = Color(0xFF3F3F46),
+    text = Color(0xFFFFFFFF),
+    muted = Color(0xFFA1A1AA),
+    accent = Color(0xFF38BDF8),
+    accentSecondary = Color(0xFFA78BFA),
+    coral = Color(0xFFFF6B6B),
+    onAccent = Color(0xFF020617),
+    softTint = Color(0x3038BDF8),
+    segmentedBg = Color(0xFF141418)
+)
+
+/** 3. Dynamic Album Art base palette (dynamically harmonized with playing cover art) */
+val DynamicAlbumBasePalette = TewwPalette(
+    themeId = GlassThemeId.DYNAMIC_ART,
+    isDark = true,
+    bg = Color(0xFF080910),
+    card = Color(0xBD151722),
+    cardOpaque = Color(0xFF141620),
+    border = Color(0x38CBD5E1),
+    glassHighlight = Color(0x32FFFFFF),
+    orbPrimary = Color(0xFF6366F1),
+    orbSecondary = Color(0xFFEC4899),
+    orbTertiary = Color(0xFF38BDF8),
+    text = Color(0xFFF8FAFC),
+    muted = Color(0xFFAAB4C8),
+    accent = Color(0xFF818CF8),
+    accentSecondary = Color(0xFFF472B6),
+    coral = Color(0xFFFF7A59),
+    onAccent = Color(0xFFFFFFFF),
+    softTint = Color(0x38818CF8),
+    segmentedBg = Color(0x881E2233)
+)
+
+/** 4. Aurora Glass — Deep Forest Abyss + Emerald & Electric Aqua northern lights */
 val AuroraGlassPalette = TewwPalette(
     themeId = GlassThemeId.AURORA,
     isDark = true,
@@ -111,7 +266,7 @@ val AuroraGlassPalette = TewwPalette(
     segmentedBg = Color(0x88133138)
 )
 
-/** 3. Sunset Glass — Warm Espresso-Plum + Coral Rose & Molten Amber glow */
+/** 5. Sunset Glass — Warm Espresso-Plum + Coral Rose & Molten Amber glow */
 val SunsetGlassPalette = TewwPalette(
     themeId = GlassThemeId.SUNSET,
     isDark = true,
@@ -133,7 +288,7 @@ val SunsetGlassPalette = TewwPalette(
     segmentedBg = Color(0x88351C26)
 )
 
-/** 4. Sakura Glass — Deep Velvet Berry + Rose Quartz & Soft Lavender mist */
+/** 6. Sakura Glass — Deep Velvet Berry + Rose Quartz & Soft Lavender mist */
 val SakuraGlassPalette = TewwPalette(
     themeId = GlassThemeId.SAKURA,
     isDark = true,
@@ -155,7 +310,7 @@ val SakuraGlassPalette = TewwPalette(
     segmentedBg = Color(0x88351C42)
 )
 
-/** 5. Arctic Glass — Luminous Glacial Ice Light Frost + Glacier Sapphire & Cyan */
+/** 7. Arctic Light — Luminous Glacial Ice Light Frost + Glacier Sapphire & Cyan */
 val ArcticGlassPalette = TewwPalette(
     themeId = GlassThemeId.ARCTIC,
     isDark = false,
@@ -179,10 +334,51 @@ val ArcticGlassPalette = TewwPalette(
 
 fun paletteForTheme(themeId: GlassThemeId): TewwPalette = when (themeId) {
     GlassThemeId.MIDNIGHT -> MidnightGlassPalette
+    GlassThemeId.AMOLED -> AmoledBlackPalette
+    GlassThemeId.DYNAMIC_ART -> DynamicAlbumBasePalette
     GlassThemeId.AURORA -> AuroraGlassPalette
     GlassThemeId.SUNSET -> SunsetGlassPalette
     GlassThemeId.SAKURA -> SakuraGlassPalette
     GlassThemeId.ARCTIC -> ArcticGlassPalette
+}
+
+/**
+ * Harmonizes any base palette with live extracted album-art primary & secondary colors
+ * (used when Material You Dynamic Album-Art theme or "Sync full app theme & Ambient Glow" is ON).
+ */
+fun harmonizePaletteWithAlbumArt(
+    base: TewwPalette,
+    primary: Color,
+    secondary: Color
+): TewwPalette {
+    val onAccentColor = if (primary.luminance() > 0.56f) Color(0xFF090D16) else Color.White
+    val isAmoled = base.themeId == GlassThemeId.AMOLED
+    val blendedBg = when {
+        isAmoled -> Color(0xFF000000)
+        base.isDark -> Color(
+            red = (base.bg.red * 0.84f + primary.red * 0.16f).coerceIn(0f, 0.14f),
+            green = (base.bg.green * 0.84f + primary.green * 0.16f).coerceIn(0f, 0.14f),
+            blue = (base.bg.blue * 0.84f + primary.blue * 0.16f).coerceIn(0f, 0.16f),
+            alpha = 1f
+        )
+        else -> Color(
+            red = (base.bg.red * 0.90f + primary.red * 0.10f).coerceIn(0.86f, 0.98f),
+            green = (base.bg.green * 0.90f + primary.green * 0.10f).coerceIn(0.86f, 0.98f),
+            blue = (base.bg.blue * 0.90f + primary.blue * 0.10f).coerceIn(0.88f, 0.99f),
+            alpha = 1f
+        )
+    }
+    return base.copy(
+        bg = blendedBg,
+        accent = primary,
+        accentSecondary = secondary,
+        onAccent = onAccentColor,
+        orbPrimary = primary,
+        orbSecondary = secondary,
+        orbTertiary = primary.copy(alpha = 0.82f),
+        border = primary.copy(alpha = if (base.isDark) 0.34f else 0.28f),
+        softTint = primary.copy(alpha = if (base.isDark) 0.24f else 0.16f)
+    )
 }
 
 // Backwards-compatible aliases
