@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -64,7 +65,17 @@ data class DynamicGlassAccent(
     val onPrimary: Color? = null
 )
 
+@Immutable
+data class OpticalGlassConfig(
+    val backdropBlurDp: Float = 18f,
+    val glassOpacity: Float = 0.72f,
+    val performanceMode: Boolean = false
+) {
+    val effectiveBlurDp: Float get() = if (performanceMode) 0f else backdropBlurDp.coerceIn(0f, 40f)
+}
+
 val LocalDynamicGlassAccent = staticCompositionLocalOf { DynamicGlassAccent() }
+val LocalOpticalGlassConfig = staticCompositionLocalOf { OpticalGlassConfig() }
 
 val LocalTewwColors = staticCompositionLocalOf {
     TewwExtendedColors(
@@ -95,6 +106,7 @@ fun TewwAppTheme(
     dynamicPrimary: Color? = null,
     dynamicSecondary: Color? = null,
     syncWithAlbumArt: Boolean = false,
+    opticalGlassConfig: OpticalGlassConfig = OpticalGlassConfig(),
     content: @Composable () -> Unit
 ) {
     val rawBase = paletteForTheme(glassTheme)
@@ -181,7 +193,10 @@ fun TewwAppTheme(
         segmentedBg = segmentedBg
     )
 
-    CompositionLocalProvider(LocalTewwColors provides extended) {
+    CompositionLocalProvider(
+        LocalTewwColors provides extended,
+        LocalOpticalGlassConfig provides opticalGlassConfig
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = TewwTypography,
@@ -193,7 +208,7 @@ fun TewwAppTheme(
 /**
  * Full-screen ambient glass mesh canvas that renders soft, multi-layered radial glow orbs
  * behind every screen so translucent glass cards refract rich color depth.
- * Respects AMOLED True Black (minimal/optional glow) and syncs with the active album palette when enabled.
+ * Respects AMOLED True Black, Performance Mode, and dynamic album palette syncing.
  */
 @Composable
 fun TewwGlassBackdrop(
@@ -205,6 +220,7 @@ fun TewwGlassBackdrop(
     content: @Composable BoxScope.() -> Unit
 ) {
     val c = LocalTewwColors.current
+    val optical = LocalOpticalGlassConfig.current
     val orbSpec = tween<Color>(durationMillis = 700, easing = FastOutSlowInEasing)
     val resolvedPrimary by animateColorAsState(
         targetValue = if (showAmbientGlow && musicOrbPrimary != null) musicOrbPrimary else c.orbPrimary,
@@ -223,7 +239,7 @@ fun TewwGlassBackdrop(
     )
 
     val isPureAmoled = c.themeId == GlassThemeId.AMOLED && !showAmbientGlow
-    val beatPulse = beatEnergy.coerceIn(0f, 1f)
+    val beatPulse = if (optical.performanceMode) 0f else beatEnergy.coerceIn(0f, 1f)
 
     Box(
         modifier = modifier
@@ -232,6 +248,20 @@ fun TewwGlassBackdrop(
             .drawBehind {
                 if (isPureAmoled) return@drawBehind
                 val amoledFactor = if (c.themeId == GlassThemeId.AMOLED) 0.42f else 1f
+                if (optical.performanceMode) {
+                    // Single lightweight static wash in Performance Mode
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                resolvedPrimary.copy(alpha = 0.12f * amoledFactor),
+                                Color.Transparent,
+                                resolvedSecondary.copy(alpha = 0.08f * amoledFactor)
+                            )
+                        )
+                    )
+                    return@drawBehind
+                }
+
                 val beatAlphaLift = beatPulse * 0.14f
                 val primaryAlpha = ((if (c.isDark) 0.28f else 0.24f) + beatAlphaLift) * amoledFactor
                 val secondaryAlpha = ((if (c.isDark) 0.22f else 0.20f) + beatAlphaLift * 0.7f) * amoledFactor
@@ -282,8 +312,8 @@ fun TewwGlassBackdrop(
 }
 
 /**
- * Reusable translucent frosted-glass surface with diagonal dynamic gradient borders
- * that subtly inherit the playing song's dynamic colors (or the active glass theme palette).
+ * Reusable translucent Optical Liquid Glass surface with a top specular catch-light rim,
+ * user-tunable glassOpacity + backdropBlurDp posture, and dynamic album-art tint.
  */
 fun Modifier.tewwGlassSurface(
     colors: TewwExtendedColors,
@@ -293,19 +323,23 @@ fun Modifier.tewwGlassSurface(
     accented: Boolean = false
 ): Modifier = composed {
     val dyn = LocalDynamicGlassAccent.current
+    val optical = LocalOpticalGlassConfig.current
     val glowPrimary = dyn.primary ?: colors.accent
     val glowSecondary = dyn.secondary ?: colors.accentSecondary
 
-    val topAlpha = if (strong) {
-        if (colors.isDark) 0.84f else 0.90f
+    val opacityScale = optical.glassOpacity.coerceIn(0.35f, 0.98f)
+    val baseTopAlpha = if (strong) {
+        if (colors.isDark) 0.86f else 0.92f
     } else {
-        if (colors.isDark) 0.64f else 0.76f
+        if (colors.isDark) 0.68f else 0.78f
     }
-    val bottomAlpha = if (strong) {
-        if (colors.isDark) 0.72f else 0.78f
+    val baseBottomAlpha = if (strong) {
+        if (colors.isDark) 0.74f else 0.80f
     } else {
-        if (colors.isDark) 0.48f else 0.62f
+        if (colors.isDark) 0.52f else 0.64f
     }
+    val topAlpha = (baseTopAlpha * (0.45f + 0.55f * opacityScale)).coerceIn(0.28f, 0.96f)
+    val bottomAlpha = (baseBottomAlpha * (0.45f + 0.55f * opacityScale)).coerceIn(0.24f, 0.92f)
 
     val tintAlpha = when {
         accented && colors.isDark -> 0.18f
@@ -313,18 +347,19 @@ fun Modifier.tewwGlassSurface(
         colors.isDark -> 0.05f
         else -> 0.04f
     }
+    val specularAlpha = if (colors.isDark) 0.34f else 0.62f
 
-    val borderBrush = Brush.linearGradient(
+    val borderBrush = Brush.verticalGradient(
         colors = if (accented) {
             listOf(
-                glowPrimary.copy(alpha = if (colors.isDark) 0.68f else 0.58f),
-                colors.glassHighlight,
-                glowSecondary.copy(alpha = if (colors.isDark) 0.45f else 0.36f)
+                Color.White.copy(alpha = specularAlpha),
+                glowPrimary.copy(alpha = if (colors.isDark) 0.58f else 0.48f),
+                glowSecondary.copy(alpha = if (colors.isDark) 0.38f else 0.30f)
             )
         } else {
             listOf(
-                colors.glassHighlight,
-                glowPrimary.copy(alpha = if (colors.isDark) 0.24f else 0.18f),
+                Color.White.copy(alpha = specularAlpha * 0.82f),
+                glowPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.16f),
                 colors.border
             )
         }
@@ -337,6 +372,16 @@ fun Modifier.tewwGlassSurface(
                 colors = listOf(
                     colors.cardOpaque.copy(alpha = topAlpha),
                     colors.cardOpaque.copy(alpha = bottomAlpha)
+                )
+            )
+        )
+        // Top specular catch-light refraction sheen
+        .background(
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (colors.isDark) 0.08f else 0.18f),
+                    Color.Transparent,
+                    Color.Transparent
                 )
             )
         )
@@ -354,6 +399,24 @@ fun Modifier.tewwGlassSurface(
             brush = borderBrush,
             shape = shape
         )
+}
+
+/**
+ * Applies hardware-accelerated blur (Android 12+ / API 31+) to background ambient/art layers,
+ * gracefully bypassing when Performance Mode is active or on API < 31.
+ */
+fun Modifier.tewwOpticalBlur(
+    radiusDp: Float? = null
+): Modifier = composed {
+    val optical = LocalOpticalGlassConfig.current
+    val resolved = (radiusDp ?: optical.effectiveBlurDp).let {
+        if (optical.performanceMode) 0f else it.coerceIn(0f, 40f)
+    }
+    if (resolved > 0.5f && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        blur(radius = resolved.dp)
+    } else {
+        this
+    }
 }
 
 /**

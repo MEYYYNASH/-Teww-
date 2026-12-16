@@ -3,9 +3,12 @@ package com.example
 import com.example.data.AudioFileImporter
 import com.example.data.DuplicateScanner
 import com.example.data.EqSettings
+import com.example.data.LibraryRepository
 import com.example.data.ListeningStatsSnapshot
 import com.example.data.ListeningStatsStore
 import com.example.data.LyricsParser
+import com.example.data.MissingFileScanner
+import com.example.data.SettingsDataStore
 import com.example.data.SmartAutoplayPicker
 import com.example.data.SmartMixGenerator
 import com.example.data.TracklistParser
@@ -21,9 +24,11 @@ import com.example.network.NewPipeMusicEngine
 import com.example.network.ScriptFamily
 import com.example.network.StreamHeaderRegistry
 import com.example.network.StreamingProvider
+import com.example.playback.PlaybackControlBridge
 import com.example.playback.PlaybackService
 import com.example.playback.REVERB_PRESET_OPTIONS
 import com.example.playback.SpectrumFftMath
+import com.example.playback.TewwAudioEffectsEngine
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
@@ -263,12 +268,14 @@ class ExampleUnitTest {
         val fadeOutMid = PlaybackService.computeCrossfadeFadeOutVolume(0.5f)
         val fadeOutEnd = PlaybackService.computeCrossfadeFadeOutVolume(1f)
         assertEquals(1.0f, fadeOutStart, 0.01f)
-        assertTrue(fadeOutMid in 0.45f..0.60f)
+        assertTrue(fadeOutMid in 0.65f..0.80f)
         assertEquals(0.08f, fadeOutEnd, 0.01f)
 
         val fadeInStart = PlaybackService.computeCrossfadeFadeInVolume(0f)
+        val fadeInMid = PlaybackService.computeCrossfadeFadeInVolume(0.5f)
         val fadeInEnd = PlaybackService.computeCrossfadeFadeInVolume(1f)
         assertEquals(0.08f, fadeInStart, 0.01f)
+        assertEquals(fadeOutMid, fadeInMid, 0.01f)
         assertEquals(1.0f, fadeInEnd, 0.01f)
     }
 
@@ -554,5 +561,75 @@ class ExampleUnitTest {
 
         NavDensity.entries.forEach { assertEquals(it, NavDensity.fromId(it.id)) }
         assertEquals(NavDensity.STANDARD, NavDensity.fromId(null))
+    }
+
+    @Test
+    fun tenBandEqInterpolationAndFiveToTenExpansionWorkSmoothly() {
+        val fiveBands = listOf(600, 200, 0, 300, 500)
+        val expanded = SettingsDataStore.expandFiveToTenBands(fiveBands)
+        assertEquals(10, expanded.size)
+        assertEquals(600, expanded[0])
+        assertEquals(500, expanded[9])
+
+        val hwFreqs = listOf(60, 230, 910, 3600, 14000)
+        val mapped = TewwAudioEffectsEngine.interpolateTenBandsToHardware(expanded, hwFreqs)
+        assertEquals(5, mapped.size)
+        assertTrue(mapped[0] > 300) // Bass boosted around 60Hz
+        assertTrue(mapped.all { it in -1200..1200 })
+    }
+
+    @Test
+    fun abLoopBridgeAndSleepFadeClampAndResetProperly() {
+        PlaybackControlBridge.clearAbLoop()
+        assertFalse(PlaybackControlBridge.abLoopState.value.isReady)
+
+        PlaybackControlBridge.setPointA(10_000L)
+        assertFalse(PlaybackControlBridge.abLoopState.value.isReady)
+        PlaybackControlBridge.setPointB(22_000L, 180_000L)
+        val active = PlaybackControlBridge.abLoopState.value
+        assertTrue(active.isReady)
+        assertEquals(10_000L, active.pointAMs)
+        assertEquals(22_000L, active.pointBMs)
+
+        PlaybackControlBridge.nudgeA(-500L, 180_000L)
+        PlaybackControlBridge.nudgeB(500L, 180_000L)
+        assertEquals(9_500L, PlaybackControlBridge.abLoopState.value.pointAMs)
+        assertEquals(22_500L, PlaybackControlBridge.abLoopState.value.pointBMs)
+
+        PlaybackControlBridge.toggleEnabled()
+        assertFalse(PlaybackControlBridge.abLoopState.value.isEnabled)
+        PlaybackControlBridge.clearAbLoop()
+
+        PlaybackControlBridge.updateSleepFadeMultiplier(0.42f)
+        assertEquals(0.42f, PlaybackControlBridge.sleepFadeMultiplier, 0.001f)
+        PlaybackControlBridge.resetSleepFade()
+        assertEquals(1.0f, PlaybackControlBridge.sleepFadeMultiplier, 0.001f)
+    }
+
+    @Test
+    fun bpmEstimationMissingFileScannerAndMonthlyRecapsWork() {
+        val slowBpm = LibraryRepository.estimateTrackBpm("Worry (Slowed + Reverb)", "Chill", 210_000L)
+        val danceBpm = LibraryRepository.estimateTrackBpm("Neon Night (128 BPM Remix)", "EDM", 195_000L)
+        assertTrue(slowBpm < 95)
+        assertEquals(128, danceBpm)
+
+        val remoteSong = SongEntity(id = 10L, title = "Stream", artist = "A", filePath = "https://example.com/a.mp3")
+        val missingLocal = SongEntity(id = 11L, title = "Broken", artist = "B", filePath = "/nonexistent/path/teww_missing_file_xyz.mp3")
+        val scanned = MissingFileScanner.findMissingFiles(listOf(remoteSong, missingLocal))
+        assertEquals(1, scanned.size)
+        assertEquals(11L, scanned.first().id)
+
+        val summary = ListeningStatsStore.buildWrappedSummary(
+            snap = ListeningStatsSnapshot(
+                totalSeconds = 900L,
+                dailySeconds = mapOf("2026-12-01" to 420L, "2026-12-15" to 480L)
+            ),
+            librarySongs = emptyList(),
+            todayKey = "2026-12-15"
+        )
+        assertEquals(1, summary.monthlyRecaps.size)
+        assertEquals("Dec 2026", summary.monthlyRecaps.first().monthLabel)
+        assertEquals(2, summary.monthlyRecaps.first().activeDays)
+        assertEquals(900L, summary.monthlyRecaps.first().totalSeconds)
     }
 }

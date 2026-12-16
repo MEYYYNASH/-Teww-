@@ -43,6 +43,7 @@ googleid = "1.1.1"
 media3 = "1.5.1"
 newpipeExtractor = "v0.27.0"
 desugarJdkLibs = "2.1.5"
+paletteKtx = "1.0.0"
 
 
 [libraries]
@@ -102,6 +103,7 @@ androidx-media3-session = { group = "androidx.media3", name = "media3-session", 
 androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
 newpipe-extractor = { group = "com.github.teamnewpipe", name = "NewPipeExtractor", version.ref = "newpipeExtractor" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
+androidx-palette-ktx = { group = "androidx.palette", name = "palette-ktx", version.ref = "paletteKtx" }
 
 
 [plugins]

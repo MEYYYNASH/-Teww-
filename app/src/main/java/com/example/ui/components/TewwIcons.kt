@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,6 +36,7 @@ fun HomeIcon(
     tint: Color,
     modifier: Modifier = Modifier,
     size: Dp = 22.dp,
+    filled: Boolean = false,
     contentDescription: String? = null
 ) {
     Canvas(modifier = modifier.size(size).iconSemantics(contentDescription)) {
@@ -52,6 +54,19 @@ fun HomeIcon(
             lineTo(w * 0.78f, h * 0.84f)
             lineTo(w * 0.78f, h * 0.42f)
         }
+        if (filled) {
+            val fillHouse = Path().apply {
+                moveTo(w * 0.16f, h * 0.46f)
+                lineTo(w * 0.50f, h * 0.17f)
+                lineTo(w * 0.84f, h * 0.46f)
+                lineTo(w * 0.78f, h * 0.46f)
+                lineTo(w * 0.78f, h * 0.84f)
+                lineTo(w * 0.22f, h * 0.84f)
+                lineTo(w * 0.22f, h * 0.46f)
+                close()
+            }
+            drawPath(fillHouse, color = tint.copy(alpha = 0.28f), style = Fill)
+        }
         drawPath(path, color = tint, style = stroke)
     }
 }
@@ -61,16 +76,20 @@ fun SearchIcon(
     tint: Color,
     modifier: Modifier = Modifier,
     size: Dp = 22.dp,
+    filled: Boolean = false,
     contentDescription: String? = null
 ) {
     Canvas(modifier = modifier.size(size).iconSemantics(contentDescription)) {
-        val sw = 1.8.dp.toPx()
+        val sw = (if (filled) 2.1 else 1.8).dp.toPx()
         val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val w = this.size.width
         val h = this.size.height
         val r = w * 0.30f
         val center = Offset(w * 0.44f, h * 0.44f)
 
+        if (filled) {
+            drawCircle(color = tint.copy(alpha = 0.26f), radius = r, center = center)
+        }
         drawCircle(color = tint, radius = r, center = center, style = stroke)
         drawLine(
             color = tint,
@@ -87,13 +106,22 @@ fun LibraryIcon(
     tint: Color,
     modifier: Modifier = Modifier,
     size: Dp = 22.dp,
+    filled: Boolean = false,
     contentDescription: String? = null
 ) {
     Canvas(modifier = modifier.size(size).iconSemantics(contentDescription)) {
-        val sw = 1.8.dp.toPx()
+        val sw = (if (filled) 2.4 else 1.8).dp.toPx()
         val w = this.size.width
         val h = this.size.height
 
+        if (filled) {
+            drawRoundRect(
+                color = tint.copy(alpha = 0.25f),
+                topLeft = Offset(w * 0.16f, h * 0.18f),
+                size = Size(w * 0.30f, h * 0.66f),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            )
+        }
         drawLine(tint, Offset(w * 0.20f, h * 0.20f), Offset(w * 0.20f, h * 0.82f), sw, StrokeCap.Round)
         drawLine(tint, Offset(w * 0.42f, h * 0.20f), Offset(w * 0.42f, h * 0.82f), sw, StrokeCap.Round)
         drawLine(tint, Offset(w * 0.62f, h * 0.24f), Offset(w * 0.82f, h * 0.82f), sw, StrokeCap.Round)
@@ -164,6 +192,7 @@ fun PlayIcon(
     tint: Color,
     modifier: Modifier = Modifier,
     size: Dp = 20.dp,
+    filled: Boolean = true,
     contentDescription: String? = null
 ) {
     Canvas(modifier = modifier.size(size).iconSemantics(contentDescription)) {
@@ -175,7 +204,15 @@ fun PlayIcon(
             lineTo(w * 0.30f, h * 0.80f)
             close()
         }
-        drawPath(path, color = tint)
+        if (filled) {
+            drawPath(path, color = tint)
+        } else {
+            drawPath(
+                path,
+                color = tint,
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
     }
 }
 
@@ -573,6 +610,7 @@ fun ProfileIcon(
     tint: Color,
     modifier: Modifier = Modifier,
     size: Dp = 22.dp,
+    filled: Boolean = false,
     contentDescription: String? = null
 ) {
     Canvas(modifier = modifier.size(size).iconSemantics(contentDescription)) {
@@ -580,10 +618,21 @@ fun ProfileIcon(
         val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val w = this.size.width
         val h = this.size.height
+        if (filled) {
+            drawCircle(tint.copy(alpha = 0.28f), radius = w * 0.16f, center = Offset(w * 0.50f, h * 0.32f))
+        }
         drawCircle(tint, radius = w * 0.16f, center = Offset(w * 0.50f, h * 0.32f), style = stroke)
         val shoulders = Path().apply {
             moveTo(w * 0.20f, h * 0.82f)
             cubicTo(w * 0.22f, h * 0.60f, w * 0.78f, h * 0.60f, w * 0.80f, h * 0.82f)
+        }
+        if (filled) {
+            val fillShoulders = Path().apply {
+                moveTo(w * 0.20f, h * 0.82f)
+                cubicTo(w * 0.22f, h * 0.60f, w * 0.78f, h * 0.60f, w * 0.80f, h * 0.82f)
+                close()
+            }
+            drawPath(fillShoulders, color = tint.copy(alpha = 0.28f), style = Fill)
         }
         drawPath(shoulders, color = tint, style = stroke)
     }

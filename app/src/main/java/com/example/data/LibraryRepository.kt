@@ -57,6 +57,7 @@ class LibraryRepository(
         val resolvedArt = meta.artworkPath ?: fallbackArtworkPath
         val ext = file.extension.uppercase().ifBlank { "M4A" }
         val resolvedDuration = if (meta.durationMs > 0L) meta.durationMs else verifiedDurationMs
+        val estimatedBpm = estimateTrackBpm(meta.title, meta.genre, resolvedDuration)
         val entity = SongEntity(
             title = meta.title,
             artist = meta.artist,
@@ -67,7 +68,9 @@ class LibraryRepository(
             artworkPath = resolvedArt,
             sourceUrl = sourceUrl,
             fileSizeBytes = file.length(),
-            formatLabel = ext
+            formatLabel = ext,
+            genre = meta.genre,
+            bpm = estimatedBpm
         )
         val id = dao.insertSong(entity)
         return entity.copy(id = id)
@@ -118,6 +121,40 @@ class LibraryRepository(
     suspend fun updateSongLyrics(songId: Long, lyrics: String?) {
         val cleaned = lyrics?.trim()?.takeIf { it.isNotEmpty() }
         dao.updateSongLyrics(songId, cleaned)
+    }
+
+    suspend fun updateSongBpm(songId: Long, bpm: Int) {
+        if (songId > 0L) {
+            dao.updateSongBpm(songId, bpm.coerceIn(40, 240))
+        }
+    }
+
+    companion object {
+        fun estimateTrackBpm(title: String, genre: String, durationMs: Long): Int {
+            val combined = "$title $genre".lowercase()
+            val explicitMatch = Regex("\\b([6-9][0-9]|1[0-9]{2})\\s*bpm\\b").find(combined)
+            explicitMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+                return it.coerceIn(55, 200)
+            }
+            val seed = (combined.hashCode() and 0x7fffffff) % 15
+            return when {
+                combined.contains("super slowed") -> 68 + seed / 2
+                combined.contains("slowed") || combined.contains("lofi") || combined.contains("ballad") ->
+                    74 + seed
+                combined.contains("acoustic") || combined.contains("chill") || combined.contains("ambient") ->
+                    82 + seed
+                combined.contains("nightcore") || combined.contains("speed up") || combined.contains("sped up") ->
+                    142 + seed
+                combined.contains("edm") || combined.contains("dance") || combined.contains("house") ||
+                    combined.contains("techno") || combined.contains("phonk") || combined.contains("remix") ->
+                    124 + seed
+                combined.contains("hip hop") || combined.contains("rap") || combined.contains("trap") ->
+                    92 + seed
+                combined.contains("pop") || combined.contains("rock") -> 112 + seed
+                durationMs > 300_000L -> 86 + seed
+                else -> 98 + (seed * 2)
+            }.coerceIn(60, 175)
+        }
     }
 
     suspend fun removeSong(song: SongEntity) = withContext(Dispatchers.IO) {

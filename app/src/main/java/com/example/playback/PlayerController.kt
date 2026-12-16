@@ -3,15 +3,14 @@ package com.example.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import android.os.Bundle
 import com.example.data.local.SongEntity
-import com.example.widget.TewwPlayerWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +51,8 @@ class PlayerController(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var progressJob: Job? = null
-    private var pendingQueue: Pair<List<SongEntity>, Int>? = null
+    private var pendingQueue: Triple<List<SongEntity>, Int, Long>? = null
+    private var pendingPlayWhenReady: Boolean = true
     private var activeQueue: List<SongEntity> = emptyList()
 
     private val playerListener = object : Player.Listener {
@@ -76,6 +76,7 @@ class PlayerController(
             val ctrl = controller ?: return
             syncCurrentTrackFromController(ctrl)
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                PlaybackControlBridge.clearAbLoop()
                 onAutoTrackChanged()
             }
         }
@@ -119,9 +120,11 @@ class PlayerController(
                     controller = mediaController
                     mediaController.addListener(playerListener)
                     syncFromController(mediaController)
-                    pendingQueue?.let { (songs, index) ->
+                    pendingQueue?.let { (songs, index, posMs) ->
+                        val shouldPlay = pendingPlayWhenReady
                         pendingQueue = null
-                        playQueueInternal(mediaController, songs, index)
+                        pendingPlayWhenReady = true
+                        playQueueInternal(mediaController, songs, index, posMs, autoPlay = shouldPlay)
                     }
                 }
             },
@@ -129,13 +132,15 @@ class PlayerController(
         )
     }
 
-    fun playQueue(songs: List<SongEntity>, startIndex: Int) {
+    fun playQueue(songs: List<SongEntity>, startIndex: Int, startPositionMs: Long = 0L) {
         if (songs.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
         activeQueue = songs
+        PlaybackControlBridge.clearAbLoop()
         val ctrl = controller
         if (ctrl == null) {
-            pendingQueue = songs to safeIndex
+            pendingQueue = Triple(songs, safeIndex, startPositionMs.coerceAtLeast(0L))
+            pendingPlayWhenReady = true
             connect()
             val selected = songs[safeIndex]
             _state.update {
@@ -144,19 +149,52 @@ class PlayerController(
                     currentIndex = safeIndex,
                     currentSong = selected,
                     durationMs = selected.durationMs,
-                    positionMs = 0L,
+                    positionMs = startPositionMs.coerceAtLeast(0L),
                     errorMessage = null
                 )
             }
             if (selected.id > 0L) onTrackStarted(selected.id)
             return
         }
-        playQueueInternal(ctrl, songs, safeIndex)
+        playQueueInternal(ctrl, songs, safeIndex, startPositionMs, autoPlay = true)
+    }
+
+    /**
+     * Restores the last session queue cleanly on cold start without unexpected audible playback
+     * until the user taps Play.
+     */
+    fun restoreQueuePaused(songs: List<SongEntity>, startIndex: Int, positionMs: Long) {
+        if (songs.isEmpty() || activeQueue.isNotEmpty() || _state.value.currentSong != null) return
+        val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
+        val safePos = positionMs.coerceAtLeast(0L)
+        activeQueue = songs
+        val ctrl = controller
+        if (ctrl == null) {
+            pendingQueue = Triple(songs, safeIndex, safePos)
+            pendingPlayWhenReady = false
+            val selected = songs[safeIndex]
+            _state.update {
+                it.copy(
+                    queue = songs,
+                    currentIndex = safeIndex,
+                    currentSong = selected,
+                    durationMs = selected.durationMs,
+                    positionMs = safePos,
+                    isPlaying = false
+                )
+            }
+            connect()
+            return
+        }
+        if (ctrl.mediaItemCount == 0) {
+            playQueueInternal(ctrl, songs, safeIndex, safePos, autoPlay = false)
+        }
     }
 
     fun playQueueIndex(index: Int) {
         val ctrl = controller ?: return
         if (index !in activeQueue.indices) return
+        PlaybackControlBridge.clearAbLoop()
         ctrl.seekTo(index, 0L)
         ctrl.play()
         val selected = activeQueue[index]
@@ -173,11 +211,21 @@ class PlayerController(
         startProgressLoop()
     }
 
-    private fun playQueueInternal(ctrl: MediaController, songs: List<SongEntity>, startIndex: Int) {
+    private fun playQueueInternal(
+        ctrl: MediaController,
+        songs: List<SongEntity>,
+        startIndex: Int,
+        startPosMs: Long,
+        autoPlay: Boolean
+    ) {
         val mediaItems = songs.map { it.toMediaItem() }
-        ctrl.setMediaItems(mediaItems, startIndex, 0L)
+        ctrl.setMediaItems(mediaItems, startIndex, startPosMs.coerceAtLeast(0L))
         ctrl.prepare()
-        ctrl.play()
+        if (autoPlay) {
+            ctrl.play()
+        } else {
+            ctrl.pause()
+        }
         val selected = songs[startIndex]
         _state.update {
             it.copy(
@@ -185,12 +233,13 @@ class PlayerController(
                 currentIndex = startIndex,
                 currentSong = selected,
                 durationMs = selected.durationMs,
-                positionMs = 0L,
+                positionMs = startPosMs.coerceAtLeast(0L),
+                isPlaying = autoPlay,
                 errorMessage = null
             )
         }
-        if (selected.id > 0L) onTrackStarted(selected.id)
-        startProgressLoop()
+        if (autoPlay && selected.id > 0L) onTrackStarted(selected.id)
+        if (autoPlay) startProgressLoop()
     }
 
     fun appendToQueue(newSongs: List<SongEntity>) {
@@ -205,6 +254,114 @@ class PlayerController(
             ctrl.addMediaItems(uniqueAdditions.map { it.toMediaItem() })
         }
         _state.update { it.copy(queue = activeQueue) }
+    }
+
+    fun playNext(song: SongEntity) {
+        val ctrl = controller
+        if (activeQueue.isEmpty()) {
+            playQueue(listOf(song), 0)
+            return
+        }
+        val curIdx = _state.value.currentIndex.coerceIn(0, activeQueue.lastIndex)
+        val existingIdx = activeQueue.indexOfFirst { it.id == song.id && song.id > 0L }
+        if (existingIdx == curIdx) return
+
+        val insertIdx = (curIdx + 1).coerceAtMost(activeQueue.size)
+        val updated = activeQueue.toMutableList()
+        if (existingIdx >= 0) {
+            val moved = updated.removeAt(existingIdx)
+            val targetIdx = if (existingIdx < insertIdx) insertIdx - 1 else insertIdx
+            updated.add(targetIdx, moved)
+            activeQueue = updated
+            if (ctrl != null && existingIdx < ctrl.mediaItemCount && targetIdx < ctrl.mediaItemCount) {
+                ctrl.moveMediaItem(existingIdx, targetIdx)
+            }
+        } else {
+            updated.add(insertIdx, song)
+            activeQueue = updated
+            ctrl?.addMediaItem(insertIdx, song.toMediaItem())
+        }
+        val newCurIdx = activeQueue.indexOfFirst { it.id == _state.value.currentSong?.id }.takeIf { it >= 0 } ?: curIdx
+        _state.update { it.copy(queue = activeQueue, currentIndex = newCurIdx) }
+    }
+
+    fun reorderQueue(fromIndex: Int, toIndex: Int) {
+        if (fromIndex !in activeQueue.indices || toIndex !in activeQueue.indices || fromIndex == toIndex) return
+        val mutable = activeQueue.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        activeQueue = mutable
+
+        val ctrl = controller
+        if (ctrl != null && fromIndex < ctrl.mediaItemCount && toIndex < ctrl.mediaItemCount) {
+            ctrl.moveMediaItem(fromIndex, toIndex)
+        }
+        val currentId = _state.value.currentSong?.id
+        val newCurrentIndex = if (currentId != null && currentId > 0L) {
+            activeQueue.indexOfFirst { it.id == currentId }
+        } else {
+            ctrl?.currentMediaItemIndex ?: _state.value.currentIndex
+        }
+        _state.update { it.copy(queue = activeQueue, currentIndex = newCurrentIndex) }
+    }
+
+    fun removeFromQueue(index: Int) {
+        if (index !in activeQueue.indices) return
+        if (activeQueue.size == 1) {
+            stopAndClear()
+            return
+        }
+        val mutable = activeQueue.toMutableList()
+        mutable.removeAt(index)
+        activeQueue = mutable
+
+        val ctrl = controller
+        if (ctrl != null && index < ctrl.mediaItemCount) {
+            ctrl.removeMediaItem(index)
+        }
+        val nextIdx = (ctrl?.currentMediaItemIndex ?: _state.value.currentIndex).coerceIn(0, activeQueue.lastIndex)
+        val nextSong = activeQueue.getOrNull(nextIdx)
+        _state.update {
+            it.copy(
+                queue = activeQueue,
+                currentIndex = nextIdx,
+                currentSong = nextSong
+            )
+        }
+    }
+
+    /**
+     * Sorts all upcoming tracks strictly AFTER the current playing track by BPM
+     * without interrupting the active track playback.
+     */
+    fun sortUpcomingByBpm(ascending: Boolean = true) {
+        val curIdx = _state.value.currentIndex
+        if (curIdx !in activeQueue.indices || curIdx >= activeQueue.lastIndex - 1) return
+
+        val prefix = activeQueue.take(curIdx + 1)
+        val upcoming = activeQueue.drop(curIdx + 1)
+        val sortedUpcoming = if (ascending) {
+            upcoming.sortedWith(compareBy<SongEntity> { if (it.bpm > 0) it.bpm else 110 }.thenBy { it.title })
+        } else {
+            upcoming.sortedWith(compareByDescending<SongEntity> { if (it.bpm > 0) it.bpm else 110 }.thenBy { it.title })
+        }
+        val updated = prefix + sortedUpcoming
+        val ctrl = controller
+        if (ctrl != null && ctrl.mediaItemCount > curIdx + 1) {
+            // Re-order MediaItems in place after curIdx without stopping current playback
+            for (targetOffset in sortedUpcoming.indices) {
+                val targetId = sortedUpcoming[targetOffset].id.toString()
+                val desiredPos = curIdx + 1 + targetOffset
+                val currentPos = (desiredPos until ctrl.mediaItemCount).firstOrNull { idx ->
+                    ctrl.getMediaItemAt(idx).mediaId == targetId
+                } ?: continue
+                if (currentPos != desiredPos) {
+                    ctrl.moveMediaItem(currentPos, desiredPos)
+                }
+            }
+        }
+        activeQueue = updated
+        _state.update { it.copy(queue = updated) }
     }
 
     fun togglePlayPause() {
@@ -225,6 +382,7 @@ class PlayerController(
 
     fun next() {
         val ctrl = controller ?: return
+        PlaybackControlBridge.clearAbLoop()
         if (ctrl.hasNextMediaItem()) {
             ctrl.seekToNextMediaItem()
             ctrl.play()
@@ -236,6 +394,7 @@ class PlayerController(
 
     fun previous() {
         val ctrl = controller ?: return
+        PlaybackControlBridge.clearAbLoop()
         if (ctrl.currentPosition > 3_500L) {
             ctrl.seekTo(0L)
         } else if (ctrl.hasPreviousMediaItem()) {
@@ -286,6 +445,7 @@ class PlayerController(
     }
 
     fun setVolume(volume: Float) {
+        PlaybackControlBridge.updateSleepFadeMultiplier(volume)
         controller?.volume = volume.coerceIn(0f, 1f)
     }
 
@@ -317,6 +477,7 @@ class PlayerController(
     }
 
     fun stopAndClear() {
+        PlaybackControlBridge.clearAbLoop()
         controller?.stop()
         controller?.clearMediaItems()
         activeQueue = emptyList()
@@ -377,6 +538,7 @@ class PlayerController(
                 )
             }
             if (matched.id > 0L && matched.id != prevId) {
+                PlaybackControlBridge.clearAbLoop()
                 onTrackStarted(matched.id)
             }
         }
@@ -394,7 +556,7 @@ class PlayerController(
                         ?: 0L
                     _state.update { it.copy(positionMs = pos, durationMs = dur) }
                 }
-                delay(250L)
+                delay(180L)
             }
         }
     }

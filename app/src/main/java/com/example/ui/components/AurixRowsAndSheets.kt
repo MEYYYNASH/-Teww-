@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,21 +19,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +50,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -47,7 +59,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.SongEntity
 import com.example.ui.theme.LocalTewwColors
@@ -675,7 +690,7 @@ fun SleepTimerDialog(
                     color = c.text
                 )
                 Text(
-                    text = "Smooth 5-second volume fade-out before pausing",
+                    text = "Smooth 8-second exponential fade-out before pausing",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted
                 )
@@ -788,16 +803,22 @@ fun QueueBottomSheet(
     onSelectIndex: (Int) -> Unit,
     smartAutoplayEnabled: Boolean = true,
     onToggleSmartAutoplay: (Boolean) -> Unit = {},
+    onMoveQueueItem: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
+    onRemoveQueueIndex: (Int) -> Unit = {},
+    onSortUpcomingByBpm: (ascending: Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val c = LocalTewwColors.current
+    val density = LocalDensity.current
+    var bpmSortAsc by remember { mutableStateOf(true) }
     BackHandler(onBack = onDismiss)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.55f))
-            .clickable(onClick = onDismiss),
+            .clickable(onClick = onDismiss)
+            .testTag("queue_bottom_sheet"),
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
@@ -832,44 +853,77 @@ fun QueueBottomSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Up next (${queue.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = c.text
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (smartAutoplayEnabled) c.softTint else c.segmentedBg)
-                            .border(
-                                1.dp,
-                                if (smartAutoplayEnabled) c.accent.copy(alpha = 0.5f) else c.border,
-                                CircleShape
-                            )
-                            .clickable { onToggleSmartAutoplay(!smartAutoplayEnabled) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("queue_autoplay_toggle")
-                    ) {
+                    Column {
                         Text(
-                            text = if (smartAutoplayEnabled) "Autoplay On" else "Autoplay Off",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (smartAutoplayEnabled) c.accent else c.muted
+                            text = "Up next (${queue.size})",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = c.text
                         )
+                        Text(
+                            text = "Drag handle to reorder · Swipe to remove",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.muted
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.segmentedBg)
+                                .border(1.dp, c.border, CircleShape)
+                                .clickable {
+                                    onSortUpcomingByBpm(bpmSortAsc)
+                                    bpmSortAsc = !bpmSortAsc
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("queue_sort_bpm_button")
+                        ) {
+                            Text(
+                                text = if (bpmSortAsc) "↑ BPM" else "↓ BPM",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.accentSecondary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (smartAutoplayEnabled) c.softTint else c.segmentedBg)
+                                .border(
+                                    1.dp,
+                                    if (smartAutoplayEnabled) c.accent.copy(alpha = 0.5f) else c.border,
+                                    CircleShape
+                                )
+                                .clickable { onToggleSmartAutoplay(!smartAutoplayEnabled) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("queue_autoplay_toggle")
+                        ) {
+                            Text(
+                                text = if (smartAutoplayEnabled) "Autoplay On" else "Autoplay Off",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (smartAutoplayEnabled) c.accent else c.muted
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
+                val swipeRemovePx = with(density) { 82.dp.toPx() }
+                val dragRowStepPx = with(density) { 56.dp.toPx() }
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp),
+                        .height(340.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(queue.size) { index ->
+                    items(queue.size, key = { idx -> "${queue[idx].id}_$idx" }) { index ->
                         val item = queue[index]
                         val active = index == currentIndex
+                        var swipeX by remember(item.id, index) { mutableFloatStateOf(0f) }
+                        var dragAccumY by remember(item.id, index) { mutableFloatStateOf(0f) }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .offset { IntOffset(swipeX.roundToInt(), 0) }
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (active) c.softTint else c.bg)
                                 .border(
@@ -877,20 +931,66 @@ fun QueueBottomSheet(
                                     if (active) c.accent.copy(alpha = 0.4f) else c.border,
                                     RoundedCornerShape(16.dp)
                                 )
+                                .pointerInput(index, queue.size) {
+                                    detectHorizontalDragGestures(
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            swipeX = (swipeX + dragAmount).coerceIn(-swipeRemovePx * 1.4f, swipeRemovePx * 1.4f)
+                                        },
+                                        onDragEnd = {
+                                            if (abs(swipeX) > swipeRemovePx) {
+                                                onRemoveQueueIndex(index)
+                                            }
+                                            swipeX = 0f
+                                        },
+                                        onDragCancel = { swipeX = 0f }
+                                    )
+                                }
                                 .clickable {
                                     onSelectIndex(index)
                                     onDismiss()
                                 }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 10.dp, vertical = 9.dp)
+                                .testTag("queue_item_$index"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .pointerInput(index, queue.size) {
+                                        detectVerticalDragGestures(
+                                            onDragStart = { dragAccumY = 0f },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragAccumY += dragAmount
+                                                if (dragAccumY > dragRowStepPx && index < queue.lastIndex) {
+                                                    onMoveQueueItem(index, index + 1)
+                                                    dragAccumY = 0f
+                                                } else if (dragAccumY < -dragRowStepPx && index > 0) {
+                                                    onMoveQueueItem(index, index - 1)
+                                                    dragAccumY = 0f
+                                                }
+                                            },
+                                            onDragEnd = { dragAccumY = 0f },
+                                            onDragCancel = { dragAccumY = 0f }
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragHandle,
+                                    contentDescription = "Drag to reorder",
+                                    tint = c.muted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             CoverArtThumb(
                                 artworkPath = item.artworkPath,
                                 hue = item.hue,
                                 size = 40.dp,
                                 cornerRadius = 10.dp
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.title,
@@ -899,19 +999,74 @@ fun QueueBottomSheet(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = item.artist,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = item.artist,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = c.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (item.bpm > 0) {
+                                        Text(
+                                            text = "${item.bpm} BPM",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.accentSecondary
+                                        )
+                                    }
+                                }
+                            }
+                            if (index > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onMoveQueueItem(index, index - 1) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowUpward,
+                                        contentDescription = "Move up",
+                                        tint = c.muted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            if (index < queue.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onMoveQueueItem(index, index + 1) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDownward,
+                                        contentDescription = "Move down",
+                                        tint = c.muted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onRemoveQueueIndex(index) }
+                                    .testTag("queue_remove_$index"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove from queue",
+                                    tint = c.muted,
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
-                            Text(
-                                text = formatDurationMs(item.durationMs),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = c.muted
-                            )
                         }
                     }
                 }

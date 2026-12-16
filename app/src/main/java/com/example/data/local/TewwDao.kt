@@ -49,6 +49,9 @@ interface TewwDao {
     @Query("UPDATE songs SET lyricsText = :lyrics WHERE id = :songId")
     suspend fun updateSongLyrics(songId: Long, lyrics: String?)
 
+    @Query("UPDATE songs SET bpm = :bpm WHERE id = :songId")
+    suspend fun updateSongBpm(songId: Long, bpm: Int)
+
     @Query("UPDATE songs SET isLiked = 0")
     suspend fun clearAllLikes()
 

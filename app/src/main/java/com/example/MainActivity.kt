@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.DailyMix
+import com.example.data.LyricsParser
 import com.example.data.local.DownloadStatus
 import com.example.data.local.SongEntity
 import com.example.ui.LibrarySubTab
@@ -88,6 +89,7 @@ import com.example.ui.components.DailyMixPreviewSheet
 import com.example.ui.components.DownloadQueueSheet
 import com.example.ui.components.DuplicateCleanerSheet
 import com.example.ui.components.EditorialToastHost
+import com.example.ui.components.FloatingMiniLyricsPill
 import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.ListeningWrappedDashboardSheet
 import com.example.ui.components.NavigationCustomizerBottomSheet
@@ -113,6 +115,7 @@ import com.example.ui.theme.DynamicGlassAccent
 import com.example.ui.theme.LocalDynamicGlassAccent
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.NavDensity
+import com.example.ui.theme.OpticalGlassConfig
 import com.example.ui.theme.TewwAppTheme
 import com.example.ui.theme.TewwGlassBackdrop
 import com.example.widget.TewwPlayerWidgetProvider
@@ -176,9 +179,13 @@ fun TewwApp(
     val lyricsFetchState by viewModel.lyricsFetchState.collectAsStateWithLifecycle()
     val khmerTranslationState by viewModel.khmerTranslationState.collectAsStateWithLifecycle()
     val spectrumFrame by viewModel.spectrumFrame.collectAsStateWithLifecycle()
+    val activeDeviceRoute by viewModel.activeDeviceRoute.collectAsStateWithLifecycle()
+    val connectedOutputs by viewModel.connectedOutputs.collectAsStateWithLifecycle()
+    val abLoopState by viewModel.abLoopState.collectAsStateWithLifecycle()
     val dailyMixes by viewModel.dailyMixes.collectAsStateWithLifecycle()
     val wrappedSummary by viewModel.wrappedSummary.collectAsStateWithLifecycle()
     val duplicateGroups by viewModel.duplicateGroups.collectAsStateWithLifecycle()
+    val missingFileSongs by viewModel.missingFileSongs.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
@@ -192,6 +199,7 @@ fun TewwApp(
     var tracklistBodyInput by remember { mutableStateOf("") }
     var songToRemove by remember { mutableStateOf<SongEntity?>(null) }
     var songToAddToList by remember { mutableStateOf<SongEntity?>(null) }
+    var batchSongsToAdd by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
     var songToEditMeta by remember { mutableStateOf<SongEntity?>(null) }
     var pendingEditedArtworkPath by remember { mutableStateOf<String?>(null) }
     var lrcTargetSongId by remember { mutableStateOf<Long?>(null) }
@@ -374,7 +382,12 @@ fun TewwApp(
         glassTheme = preferences.glassTheme,
         dynamicPrimary = activeMusicPalette?.primaryGlow,
         dynamicSecondary = activeMusicPalette?.secondaryGlow,
-        syncWithAlbumArt = shouldSyncAmbient
+        syncWithAlbumArt = shouldSyncAmbient,
+        opticalGlassConfig = OpticalGlassConfig(
+            backdropBlurDp = preferences.backdropBlurDp,
+            glassOpacity = preferences.glassOpacity,
+            performanceMode = preferences.performanceModeEnabled
+        )
     ) {
         val c = LocalTewwColors.current
         val hasMiniPlayer = activeSong != null
@@ -392,7 +405,9 @@ fun TewwApp(
             musicOrbPrimary = activeMusicPalette?.primaryGlow,
             musicOrbSecondary = activeMusicPalette?.secondaryGlow,
             showAmbientGlow = shouldSyncAmbient,
-            beatEnergy = if (preferences.beatGlowEnabled && !preferences.reducedMotion) spectrumFrame.bassEnergy else 0f
+            beatEnergy = if (preferences.beatGlowEnabled && !preferences.reducedMotion && !preferences.performanceModeEnabled) {
+                spectrumFrame.bassEnergy
+            } else 0f
         ) {
             Scaffold(
                 containerColor = Color.Transparent,
@@ -716,7 +731,15 @@ fun TewwApp(
                                     viewModel.searchMusic(query)
                                 },
                                 duplicateCount = duplicateGroups.sumOf { (it.candidates.size - 1).coerceAtLeast(0) },
-                                onOpenDuplicateCleaner = { showDuplicateCleanerSheet = true }
+                                missingFileCount = missingFileSongs.size,
+                                onOpenDuplicateCleaner = { showDuplicateCleanerSheet = true },
+                                onPlayNextBatch = { batch ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.playNextBatch(batch)
+                                },
+                                onFavoriteBatch = viewModel::favoriteBatch,
+                                onDeleteBatch = viewModel::deleteSongsBatch,
+                                onAddBatchToPlaylist = { batch -> batchSongsToAdd = batch }
                             )
 
                             else -> ProfileScreen(
@@ -758,7 +781,7 @@ fun TewwApp(
                                 onOpenLicenses = { showLicensesDialog = true },
                                 onRequestClearLibrary = { showClearLibraryDialog = true },
                                 wrappedSummary = wrappedSummary,
-                                duplicateGroupsCount = duplicateGroups.size,
+                                duplicateGroupsCount = duplicateGroups.size + missingFileSongs.size,
                                 onOpenWrapped = { showWrappedSheet = true },
                                 onOpenDuplicateCleaner = { showDuplicateCleanerSheet = true },
                                 onToggleVisualizer = viewModel::setVisualizerEnabled,
@@ -768,7 +791,22 @@ fun TewwApp(
                                 onSelectNavLabelMode = viewModel::setNavLabelMode,
                                 onSelectNavHighlightStyle = viewModel::setNavHighlightStyle,
                                 onSelectNavDensity = viewModel::setNavDensity,
-                                onOpenNavCustomizerSheet = { showNavCustomizerSheet = true }
+                                onOpenNavCustomizerSheet = { showNavCustomizerSheet = true },
+                                onChangeBackdropBlurDp = viewModel::setBackdropBlurDp,
+                                onChangeGlassOpacity = viewModel::setGlassOpacity,
+                                onTogglePerformanceMode = viewModel::setPerformanceModeEnabled,
+                                onToggleAutoPlayOnHeadsetConnect = viewModel::setAutoPlayOnHeadsetConnect,
+                                onToggleFloatingMiniLyrics = viewModel::setFloatingMiniLyricsEnabled,
+                                onPinWidgetVariant = { variantId ->
+                                    val pinned = TewwPlayerWidgetProvider.requestPinWidget(context, variantId)
+                                    viewModel.showToast(
+                                        if (pinned) {
+                                            "Pin prompt opened for TEWW widget"
+                                        } else {
+                                            "Long-press your home screen → Widgets → TEWW Music"
+                                        }
+                                    )
+                                }
                             )
                         }
                     }
@@ -845,6 +883,36 @@ fun TewwApp(
                 }
             }
 
+            // Floating Mini-Lyrics PiP Pill Overlay while browsing outside Now Playing
+            if (preferences.floatingMiniLyricsEnabled && !isNowPlayingOpen && activeSong != null && !splashVisible) {
+                val songKey = TewwViewModel.songLyricsKey(activeSong)
+                val rawLyrics = lyricsFetchState.liveLyricsBySongKey[songKey]?.takeIf { it.isNotBlank() }
+                    ?: activeSong.lyricsText?.takeIf { it.isNotBlank() }
+                val parsed = remember(rawLyrics) { rawLyrics?.let { LyricsParser.parse(it) } }
+                val activeIdx = remember(parsed, playbackState.positionMs, preferences.lyricsOffsetMs) {
+                    parsed?.let {
+                        LyricsParser.findActiveLineIndex(it.lines, playbackState.positionMs, preferences.lyricsOffsetMs)
+                    } ?: -1
+                }
+                val activeLineText = parsed?.lines?.getOrNull(activeIdx)?.text ?: "♪ ${activeSong.artist}"
+                val activeKhmerLine = if (preferences.inlineKhmerTranslation &&
+                    khmerTranslationState.songKey == songKey &&
+                    activeIdx >= 0
+                ) {
+                    khmerTranslationState.translation?.resolveForLine(activeIdx, activeLineText)
+                } else null
+
+                FloatingMiniLyricsPill(
+                    songTitle = activeSong.title,
+                    lyricLine = activeLineText,
+                    khmerLine = activeKhmerLine,
+                    khmerFontOption = preferences.khmerFontOption,
+                    accentColor = activeMusicPalette?.primaryGlow ?: c.accent,
+                    onOpenPlayer = viewModel::openNowPlaying,
+                    onCloseOverlay = { viewModel.setFloatingMiniLyricsEnabled(false) }
+                )
+            }
+
             // Silky spring-physics Slide-up Full Cover Player
             AnimatedVisibility(
                 visible = isNowPlayingOpen && playbackState.currentSong != null,
@@ -914,9 +982,24 @@ fun TewwApp(
                         lrcFileLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     },
                     spectrumFrame = spectrumFrame,
+                    activeDeviceRoute = activeDeviceRoute,
+                    connectedOutputs = connectedOutputs,
+                    abLoopState = abLoopState,
                     onToggleVisualizer = viewModel::setVisualizerEnabled,
                     onToggleBeatGlow = viewModel::setBeatGlowEnabled,
                     onToggleSmartAutoplay = viewModel::setSmartAutoplayEnabled,
+                    onToggleFloatingMiniLyrics = viewModel::setFloatingMiniLyricsEnabled,
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveQueueIndex = viewModel::removeQueueIndex,
+                    onSortUpcomingByBpm = viewModel::sortUpcomingByBpm,
+                    onSelectDeviceProfile = viewModel::selectDeviceProfile,
+                    onRefreshOutputs = viewModel::refreshConnectedOutputs,
+                    onSetAbPointA = viewModel::setAbPointA,
+                    onSetAbPointB = viewModel::setAbPointB,
+                    onNudgeAbA = viewModel::nudgeAbA,
+                    onNudgeAbB = viewModel::nudgeAbB,
+                    onToggleAbLoop = viewModel::toggleAbLoop,
+                    onClearAbLoop = viewModel::clearAbLoop,
                     onShowToast = viewModel::showToast
                 )
             }
@@ -1061,7 +1144,9 @@ fun TewwApp(
                 DuplicateCleanerSheet(
                     groups = duplicateGroups,
                     onDeleteDuplicates = viewModel::removeDuplicateSongs,
-                    onDismiss = { showDuplicateCleanerSheet = false }
+                    onDismiss = { showDuplicateCleanerSheet = false },
+                    missingFiles = missingFileSongs,
+                    onRemoveMissingFiles = viewModel::removeMissingFiles
                 )
             }
 
@@ -1106,7 +1191,7 @@ fun TewwApp(
                     )
                 },
                 onClearPendingArtwork = { pendingEditedArtworkPath = null },
-                onSave = { title, artist, album, year, genre, artworkPath ->
+                onSave = { title, artist, album, year, genre, bpm, artworkPath ->
                     viewModel.updateSongFullTags(
                         songId = song.id,
                         title = title,
@@ -1114,6 +1199,7 @@ fun TewwApp(
                         album = album,
                         year = year,
                         genre = genre,
+                        bpm = bpm,
                         artworkPath = artworkPath
                     )
                     pendingEditedArtworkPath = null
@@ -1139,6 +1225,24 @@ fun TewwApp(
                     showCreatePlaylistDialog = true
                 },
                 onDismiss = { songToAddToList = null }
+            )
+        }
+
+        if (batchSongsToAdd.isNotEmpty()) {
+            AddToListDialog(
+                song = batchSongsToAdd.first().copy(
+                    title = "${batchSongsToAdd.size} selected tracks"
+                ),
+                playlists = playlists,
+                onSelectPlaylist = { playlist ->
+                    viewModel.addSongsToPlaylistBatch(playlist, batchSongsToAdd)
+                    batchSongsToAdd = emptyList()
+                },
+                onOpenImportTracklist = {
+                    batchSongsToAdd = emptyList()
+                    showCreatePlaylistDialog = true
+                },
+                onDismiss = { batchSongsToAdd = emptyList() }
             )
         }
 

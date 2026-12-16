@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import androidx.media3.common.Player
+import com.example.data.AudioDeviceRoute
 import com.example.data.AudioFileImporter
 import com.example.data.DailyMix
 import com.example.data.DuplicateGroup
@@ -15,6 +16,8 @@ import com.example.data.LibraryRepository
 import com.example.data.ListeningStatsStore
 import com.example.data.ListeningWrappedSummary
 import com.example.data.LyricsParser
+import com.example.data.MissingFileScanner
+import com.example.data.PlaybackResumeSnapshot
 import com.example.data.SelfHostedServerType
 import com.example.data.SettingsDataStore
 import com.example.data.SmartAutoplayPicker
@@ -52,9 +55,12 @@ import com.example.network.ServerLibrarySnapshot
 import com.example.network.ServerResult
 import com.example.network.ServerTrack
 import com.example.network.StreamingProvider
+import com.example.playback.AbLoopState
 import com.example.playback.AudioSpectrumAnalyzer
 import com.example.playback.AudioSpectrumFrame
+import com.example.playback.ConnectedAudioOutput
 import com.example.playback.EqHardwareInfo
+import com.example.playback.PlaybackControlBridge
 import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
 import com.example.playback.TewwAudioEffectsEngine
@@ -67,6 +73,7 @@ import com.example.ui.theme.NavDensity
 import com.example.ui.theme.NavHighlightStyle
 import com.example.ui.theme.NavLabelMode
 import com.example.ui.theme.PlayerSkinId
+import com.example.widget.TewwPlayerWidgetProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +83,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -100,7 +108,7 @@ enum class ProfileSubScreen {
 }
 
 enum class SearchSubTab { SEARCH, LINK }
-enum class LibrarySubTab { ALL, LIKED, RECENT, LISTS }
+enum class LibrarySubTab { ALL, LIKED, RECENT, ALBUMS, ARTISTS, FOLDERS, LISTS }
 
 data class SongSearchUiState(
     val filter: MusicSearchFilter = MusicSearchFilter.SONGS,
@@ -234,6 +242,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     val apkDownloadStates: StateFlow<Map<String, ApkDownloadState>> = apkUpdateDownloader.states
     val eqHardwareInfo: StateFlow<EqHardwareInfo> = TewwAudioEffectsEngine.hardwareInfo
     val spectrumFrame: StateFlow<AudioSpectrumFrame> = AudioSpectrumAnalyzer.spectrumFlow
+    val activeDeviceRoute: StateFlow<AudioDeviceRoute> = TewwAudioEffectsEngine.activeDeviceRoute
+    val connectedOutputs: StateFlow<List<ConnectedAudioOutput>> = TewwAudioEffectsEngine.connectedOutputs
+    val abLoopState: StateFlow<AbLoopState> = PlaybackControlBridge.abLoopState
 
     val dailyMixes: StateFlow<List<DailyMix>> = songs
         .map { SmartMixGenerator.generateMixes(it) }
@@ -248,6 +259,10 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     val duplicateGroups: StateFlow<List<DuplicateGroup>> = songs
         .map { DuplicateScanner.findDuplicateGroups(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val missingFileSongs: StateFlow<List<SongEntity>> = songs
+        .map { MissingFileScanner.findMissingFiles(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _selectedTab = MutableStateFlow(TewwTab.HOME)
@@ -329,8 +344,116 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         playerController.connect()
+        TewwAudioEffectsEngine.refreshOutputDevices(getApplication())
+        PlaybackControlBridge.notificationFavoriteHandler = {
+            playbackState.value.currentSong?.let { toggleLike(it) }
+        }
         refreshStorageFootprint()
         loadReleases(force = false)
+
+        // Cold-start playback resumption: restore last queue & exact track position cleanly (paused)
+        viewModelScope.launch {
+            val snapshot = settingsStore.readPlaybackResumeSnapshot()
+            if (snapshot != null && snapshot.songIds.isNotEmpty()) {
+                val librarySongs = songs.first { it.isNotEmpty() }
+                if (playbackState.value.currentSong == null) {
+                    val byId = librarySongs.associateBy { it.id }
+                    val restoredQueue = snapshot.songIds.mapNotNull { byId[it] }
+                    if (restoredQueue.isNotEmpty()) {
+                        val safeIdx = snapshot.currentIndex.coerceIn(0, restoredQueue.lastIndex)
+                        playerController.restoreQueuePaused(restoredQueue, safeIdx, snapshot.positionMs)
+                    }
+                }
+            }
+        }
+
+        // Persist cold-start resume snapshot periodically & on track changes
+        viewModelScope.launch {
+            var lastSavedKey = ""
+            while (true) {
+                delay(4_000L)
+                val st = playbackState.value
+                val song = st.currentSong
+                val ids = st.queue.map { it.id }.filter { it > 0L }
+                if (song != null && song.id > 0L && ids.isNotEmpty()) {
+                    val key = "${song.id}_${st.currentIndex}_${st.positionMs / 2000L}_${ids.size}"
+                    if (key != lastSavedKey) {
+                        lastSavedKey = key
+                        settingsStore.savePlaybackResumeSnapshot(
+                            PlaybackResumeSnapshot(
+                                songIds = ids,
+                                currentIndex = st.currentIndex.coerceIn(0, ids.lastIndex),
+                                positionMs = st.positionMs
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Per-device EQ switching & optional auto-play when headphones connect
+        viewModelScope.launch {
+            var previousRoute: AudioDeviceRoute? = null
+            val initTime = System.currentTimeMillis()
+            TewwAudioEffectsEngine.activeDeviceRoute.collect { route ->
+                val prefs = preferences.value
+                val profileEq = prefs.perDeviceEqProfiles[route] ?: prefs.eqSettings
+                TewwAudioEffectsEngine.applySettings(profileEq)
+                if (previousRoute != null &&
+                    previousRoute != route &&
+                    System.currentTimeMillis() - initTime > 2_000L &&
+                    route != AudioDeviceRoute.SPEAKER &&
+                    prefs.autoPlayOnHeadsetConnect &&
+                    playbackState.value.currentSong != null &&
+                    !playbackState.value.isPlaying
+                ) {
+                    playerController.togglePlayPause()
+                    _snackbarMessage.value = "Auto-playing on ${route.label}"
+                }
+                previousRoute = route
+            }
+        }
+
+        // Live sync active lyric line, theme mode, and progress to Home Widgets
+        viewModelScope.launch {
+            var lastWidgetKey = ""
+            while (true) {
+                delay(900L)
+                val st = playbackState.value
+                val song = st.currentSong
+                val prefs = preferences.value
+                if (song != null) {
+                    val key = songLyricsKey(song)
+                    val rawLyrics = _lyricsFetchState.value.liveLyricsBySongKey[key]?.takeIf { it.isNotBlank() }
+                        ?: song.lyricsText?.takeIf { it.isNotBlank() }
+                    val activeLyricLine = rawLyrics?.let {
+                        val parsed = LyricsParser.parse(it)
+                        val idx = LyricsParser.findActiveLineIndex(
+                            parsed.lines,
+                            st.positionMs,
+                            manualOffsetMs = prefs.lyricsOffsetMs
+                        )
+                        parsed.lines.getOrNull(idx)?.text
+                    }
+                    val pct = if (st.durationMs > 0L) ((st.positionMs * 100L) / st.durationMs).toInt().coerceIn(0, 100) else 0
+                    val sig = "${song.id}|${st.isPlaying}|$pct|${activeLyricLine.orEmpty()}|${prefs.glassTheme.isDark}"
+                    if (sig != lastWidgetKey) {
+                        lastWidgetKey = sig
+                        TewwPlayerWidgetProvider.updateWidgets(
+                            context = getApplication(),
+                            title = song.title,
+                            artist = song.artist,
+                            artworkPath = song.artworkPath,
+                            isPlaying = st.isPlaying,
+                            progressPercent = pct,
+                            lyricLine = activeLyricLine,
+                            isDarkTheme = prefs.glassTheme.isDark
+                        )
+                    }
+                }
+            }
+        }
+
         viewModelScope.launch {
             songs.collect { updated ->
                 playerController.refreshSongMetadata(updated)
@@ -1088,6 +1211,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         album: String,
         year: String,
         genre: String,
+        bpm: Int = 0,
         artworkPath: String?
     ) {
         viewModelScope.launch {
@@ -1100,6 +1224,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                 genre = genre,
                 artworkPath = artworkPath
             )
+            if (bpm > 0) {
+                repository.updateSongBpm(songId, bpm)
+            }
             refreshStorageFootprint()
             _snackbarMessage.value = "Saved audio tags & cover art"
         }
@@ -1207,9 +1334,21 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateEqSettings(eq: EqSettings) {
         TewwAudioEffectsEngine.applySettings(eq)
+        val activeRoute = activeDeviceRoute.value
         viewModelScope.launch {
-            settingsStore.saveEqSettings(eq)
+            settingsStore.saveEqSettings(eq, route = activeRoute)
         }
+    }
+
+    fun selectDeviceProfile(route: AudioDeviceRoute) {
+        TewwAudioEffectsEngine.updateManualRouteOverride(route)
+        val profileEq = preferences.value.perDeviceEqProfiles[route] ?: preferences.value.eqSettings
+        TewwAudioEffectsEngine.applySettings(profileEq)
+        _snackbarMessage.value = "Active EQ profile: ${route.label}"
+    }
+
+    fun refreshConnectedOutputs() {
+        TewwAudioEffectsEngine.refreshOutputDevices(getApplication())
     }
 
     fun createPlaylist(name: String) {
@@ -1235,6 +1374,43 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playQueueIndex(index: Int) = playerController.playQueueIndex(index)
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) = playerController.reorderQueue(fromIndex, toIndex)
+    fun removeQueueIndex(index: Int) = playerController.removeFromQueue(index)
+    fun sortUpcomingByBpm(ascending: Boolean = true) {
+        playerController.sortUpcomingByBpm(ascending)
+        _snackbarMessage.value = if (ascending) {
+            "Up Next sorted by BPM (low → high)"
+        } else {
+            "Up Next sorted by BPM (high → low)"
+        }
+    }
+
+    fun setAbPointA() {
+        PlaybackControlBridge.setPointA(playbackState.value.positionMs)
+        _snackbarMessage.value = "A–B Loop point A set"
+    }
+
+    fun setAbPointB() {
+        val st = playbackState.value
+        PlaybackControlBridge.setPointB(st.positionMs, st.durationMs)
+        _snackbarMessage.value = "A–B Loop active"
+    }
+
+    fun nudgeAbA(deltaMs: Long) {
+        PlaybackControlBridge.nudgeA(deltaMs, playbackState.value.durationMs.coerceAtLeast(1_000L))
+    }
+
+    fun nudgeAbB(deltaMs: Long) {
+        PlaybackControlBridge.nudgeB(deltaMs, playbackState.value.durationMs.coerceAtLeast(1_000L))
+    }
+
+    fun toggleAbLoop() = PlaybackControlBridge.toggleEnabled()
+
+    fun clearAbLoop() {
+        PlaybackControlBridge.clearAbLoop()
+        _snackbarMessage.value = "A–B Loop cleared"
+    }
+
     fun togglePlayPause() = playerController.togglePlayPause()
     fun nextTrack() = playerController.next()
     fun previousTrack() = playerController.previous()
@@ -1250,6 +1426,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
+        PlaybackControlBridge.resetSleepFade()
         playerController.setVolume(1.0f)
         if (minutes == SLEEP_TIMER_END_OF_TRACK) {
             _sleepTimerSeconds.value = null
@@ -1265,19 +1442,21 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
         val totalSeconds = minutes * 60
         _sleepTimerSeconds.value = totalSeconds
-        _snackbarMessage.value = "Sleep timer set for $minutes min (with gentle fade-out)"
+        _snackbarMessage.value = "Sleep timer set for $minutes min (with 8s smooth fade-out)"
         sleepTimerJob = viewModelScope.launch {
             var remaining = totalSeconds
             while (remaining > 0) {
                 delay(1_000L)
                 remaining--
                 _sleepTimerSeconds.value = remaining
-                if (remaining in 1..5) {
-                    playerController.setVolume(remaining / 5f)
+                if (remaining in 1..8) {
+                    val ratio = remaining / 8f
+                    playerController.setVolume(ratio * ratio)
                 }
             }
             playerController.pause()
-            delay(200L)
+            delay(250L)
+            PlaybackControlBridge.resetSleepFade()
             playerController.setVolume(1.0f)
             _sleepTimerSeconds.value = null
             _snackbarMessage.value = "Sleep timer paused playback"
@@ -1801,6 +1980,40 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsStore.setBeatGlowEnabled(enabled) }
     }
 
+    fun setBackdropBlurDp(blurDp: Float) {
+        viewModelScope.launch { settingsStore.setBackdropBlurDp(blurDp) }
+    }
+
+    fun setGlassOpacity(opacity: Float) {
+        viewModelScope.launch { settingsStore.setGlassOpacity(opacity) }
+    }
+
+    fun setPerformanceModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setPerformanceModeEnabled(enabled)
+            _snackbarMessage.value = if (enabled) {
+                "Performance Mode enabled (low-overhead glass)"
+            } else {
+                "Performance Mode off (full optical blur)"
+            }
+        }
+    }
+
+    fun setAutoPlayOnHeadsetConnect(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setAutoPlayOnHeadsetConnect(enabled)
+            _snackbarMessage.value = if (enabled) {
+                "Auto-play on headset connect enabled"
+            } else {
+                "Auto-play on headset connect disabled"
+            }
+        }
+    }
+
+    fun setFloatingMiniLyricsEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setFloatingMiniLyricsEnabled(enabled) }
+    }
+
     fun setSmartAutoplayEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsStore.setSmartAutoplayEnabled(enabled)
@@ -1828,6 +2041,67 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _snackbarMessage.value = "Saved \"${mix.title}\" as a playlist"
+        }
+    }
+
+    fun playNextBatch(batch: List<SongEntity>) {
+        if (batch.isEmpty()) return
+        batch.asReversed().forEach { playerController.playNext(it) }
+        _snackbarMessage.value = "Queued ${batch.size} ${if (batch.size == 1) "track" else "tracks"} to Play Next"
+    }
+
+    fun favoriteBatch(batch: List<SongEntity>) {
+        if (batch.isEmpty()) return
+        viewModelScope.launch {
+            var count = 0
+            batch.filter { !it.isLiked && it.id > 0L }.forEach {
+                repository.toggleLike(it)
+                count++
+            }
+            _snackbarMessage.value = if (count > 0) "Added $count tracks to Favorites" else "Selected tracks already favorited"
+        }
+    }
+
+    fun deleteSongsBatch(batch: List<SongEntity>) {
+        if (batch.isEmpty()) return
+        viewModelScope.launch {
+            val currentId = playbackState.value.currentSong?.id
+            batch.forEach { song ->
+                if (currentId == song.id) playerController.onSongDeleted(song.id)
+                repository.removeSong(song)
+            }
+            if (playbackState.value.currentSong == null) {
+                _isNowPlayingOpen.value = false
+            }
+            refreshStorageFootprint()
+            _snackbarMessage.value = "Deleted ${batch.size} ${if (batch.size == 1) "track" else "tracks"}"
+        }
+    }
+
+    fun addSongsToPlaylistBatch(playlist: PlaylistEntity, batch: List<SongEntity>) {
+        if (batch.isEmpty()) return
+        viewModelScope.launch {
+            var added = 0
+            batch.filter { it.id > 0L }.forEach { song ->
+                if (repository.addSongToPlaylist(playlist.id, song.id)) added++
+            }
+            _snackbarMessage.value = "Added $added ${if (added == 1) "track" else "tracks"} to ${playlist.name}"
+        }
+    }
+
+    fun removeMissingFiles(missing: List<SongEntity>) {
+        if (missing.isEmpty()) return
+        viewModelScope.launch {
+            val currentId = playbackState.value.currentSong?.id
+            missing.forEach { song ->
+                if (currentId == song.id) playerController.onSongDeleted(song.id)
+                repository.removeSong(song)
+            }
+            if (playbackState.value.currentSong == null) {
+                _isNowPlayingOpen.value = false
+            }
+            refreshStorageFootprint()
+            _snackbarMessage.value = "Pruned ${missing.size} missing file ${if (missing.size == 1) "entry" else "entries"}"
         }
     }
 

@@ -24,7 +24,8 @@ data class SongEntity(
     val playCount: Int = 0,
     val lyricsText: String? = null,
     val year: String = "",
-    val genre: String = ""
+    val genre: String = "",
+    val bpm: Int = 0
 )
 
 @Entity(tableName = "playlists")

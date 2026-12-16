@@ -4,7 +4,10 @@ import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -47,14 +50,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,17 +102,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import com.example.data.AudioDeviceRoute
 import com.example.data.EqSettings
 import com.example.data.LyricsParser
 import com.example.data.UserPreferences
 import com.example.data.local.SongEntity
+import com.example.playback.AbLoopState
 import com.example.playback.AudioSpectrumFrame
+import com.example.playback.ConnectedAudioOutput
 import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.ui.LyricsFetchUiState
 import com.example.ui.TewwViewModel
 import com.example.ui.components.AnimatedSyncedLyricsStage
 import com.example.ui.components.ArtworkGlowPalette
+import com.example.ui.components.AudioOutputSwitcherSheet
 import com.example.ui.components.ChevronDownIcon
 import com.example.ui.components.ConcaveBezierArcScrubber
 import com.example.ui.components.CoverArtThumb
@@ -109,6 +127,7 @@ import com.example.ui.components.EqualizerIcon
 import com.example.ui.components.HeartIcon
 import com.example.ui.components.KhmerTranslationUiState
 import com.example.ui.components.LiveSpectrumVisualizer
+import com.example.ui.components.LrcSyncEditorSheet
 import com.example.ui.components.LyricPosterMakerSheet
 import com.example.ui.components.LyricsEditorDialog
 import com.example.ui.components.LyricsOptionsBottomSheet
@@ -187,9 +206,24 @@ fun NowPlayingSheet(
     onSaveSongLyrics: (Long, String) -> Unit,
     onPickLrcFileForSong: (Long) -> Unit,
     spectrumFrame: AudioSpectrumFrame = AudioSpectrumFrame(),
+    activeDeviceRoute: AudioDeviceRoute = AudioDeviceRoute.SPEAKER,
+    connectedOutputs: List<ConnectedAudioOutput> = emptyList(),
+    abLoopState: AbLoopState = AbLoopState(),
     onToggleVisualizer: (Boolean) -> Unit = {},
     onToggleBeatGlow: (Boolean) -> Unit = {},
     onToggleSmartAutoplay: (Boolean) -> Unit = {},
+    onToggleFloatingMiniLyrics: (Boolean) -> Unit = {},
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveQueueIndex: (Int) -> Unit = {},
+    onSortUpcomingByBpm: (Boolean) -> Unit = {},
+    onSelectDeviceProfile: (AudioDeviceRoute) -> Unit = {},
+    onRefreshOutputs: () -> Unit = {},
+    onSetAbPointA: () -> Unit = {},
+    onSetAbPointB: () -> Unit = {},
+    onNudgeAbA: (Long) -> Unit = {},
+    onNudgeAbB: (Long) -> Unit = {},
+    onToggleAbLoop: () -> Unit = {},
+    onClearAbLoop: () -> Unit = {},
     onShowToast: (String) -> Unit = {}
 ) {
     val song = playbackState.currentSong ?: return
@@ -206,6 +240,9 @@ fun NowPlayingSheet(
     var showEqSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showSkinPicker by remember { mutableStateOf(false) }
+    var showOutputSwitcher by remember { mutableStateOf(false) }
+    var showToolsDrawer by remember { mutableStateOf(false) }
+    var showSyncLrcEditor by remember { mutableStateOf(false) }
     var showLyricsView by remember { mutableStateOf(false) }
     var showLyricsOptions by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
@@ -267,8 +304,10 @@ fun NowPlayingSheet(
 
     BackHandler(onBack = {
         when {
+            showSyncLrcEditor -> showSyncLrcEditor = false
             showLyricPosterSheet -> showLyricPosterSheet = false
             showSkinPicker -> showSkinPicker = false
+            showOutputSwitcher -> showOutputSwitcher = false
             showLyricsSearchDialog -> showLyricsSearchDialog = false
             showLyricsEditor -> showLyricsEditor = false
             showLyricsOptions -> showLyricsOptions = false
@@ -276,6 +315,7 @@ fun NowPlayingSheet(
             showEqSheet -> showEqSheet = false
             showQueueSheet -> showQueueSheet = false
             showTimerDialog -> showTimerDialog = false
+            showToolsDrawer -> showToolsDrawer = false
             showLyricsView -> showLyricsView = false
             else -> onClose()
         }
@@ -1180,19 +1220,54 @@ fun NowPlayingSheet(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Utility Pills Row: Lyrics | EQ | Speed | Sleep
+                            // Prioritized Utility Pills Row: Output | EQ | Queue | Tools
+                            val timerActive = sleepTimerEndOfTrack || sleepTimerSeconds != null
+                            val timerLabel = when {
+                                sleepTimerEndOfTrack -> "End"
+                                sleepTimerSeconds != null -> {
+                                    val m = sleepTimerSeconds / 60
+                                    val s = sleepTimerSeconds % 60
+                                    "$m:${s.toString().padStart(2, '0')}"
+                                }
+                                else -> "Sleep"
+                            }
+                            val routeLabel = when (activeDeviceRoute) {
+                                AudioDeviceRoute.BLUETOOTH -> "BT Audio"
+                                AudioDeviceRoute.WIRED -> "Wired"
+                                AudioDeviceRoute.SPEAKER -> "Speaker"
+                            }
+                            val toolsHasActiveState = abLoopState.isReady || timerActive ||
+                                playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f ||
+                                crossfadeSeconds > 0 || preferences.floatingMiniLyricsEnabled
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 SkinToolPill(
-                                    label = "Lyrics",
-                                    active = !effectiveLyrics.isNullOrBlank(),
+                                    label = routeLabel,
+                                    active = activeDeviceRoute != AudioDeviceRoute.SPEAKER,
                                     skin = skin,
                                     skinPal = skinPal,
-                                    onClick = { showLyricsView = true },
-                                    testTag = "player_lyrics_button"
+                                    leadingIcon = {
+                                        val devIcon = when (activeDeviceRoute) {
+                                            AudioDeviceRoute.BLUETOOTH -> Icons.Rounded.Bluetooth
+                                            AudioDeviceRoute.WIRED -> Icons.Rounded.Headphones
+                                            AudioDeviceRoute.SPEAKER -> Icons.Rounded.Speaker
+                                        }
+                                        Icon(
+                                            imageVector = devIcon,
+                                            contentDescription = null,
+                                            tint = if (activeDeviceRoute != AudioDeviceRoute.SPEAKER) skinPal.accent else skinPal.textMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        onRefreshOutputs()
+                                        showOutputSwitcher = true
+                                    },
+                                    testTag = "player_output_button"
                                 )
                                 SkinToolPill(
                                     label = if (eqSettings.enabled) "EQ \u00B7 ${eqSettings.presetName}" else "EQ",
@@ -1209,39 +1284,292 @@ fun NowPlayingSheet(
                                     testTag = "player_eq_button"
                                 )
                                 SkinToolPill(
-                                    label = speedLabel,
-                                    active = playbackState.playbackSpeed != 1.0f ||
-                                        playbackState.playbackPitch != 1.0f ||
-                                        crossfadeSeconds > 0,
-                                    skin = skin,
-                                    skinPal = skinPal,
-                                    onClick = { showSpeedSheet = true },
-                                    testTag = "player_speed_button"
-                                )
-                                val timerActive = sleepTimerEndOfTrack || sleepTimerSeconds != null
-                                val timerLabel = when {
-                                    sleepTimerEndOfTrack -> "End"
-                                    sleepTimerSeconds != null -> {
-                                        val m = sleepTimerSeconds / 60
-                                        val s = sleepTimerSeconds % 60
-                                        "$m:${s.toString().padStart(2, '0')}"
-                                    }
-                                    else -> "Sleep"
-                                }
-                                SkinToolPill(
-                                    label = timerLabel,
-                                    active = timerActive,
+                                    label = "Queue",
+                                    active = playbackState.queue.size > 1,
                                     skin = skin,
                                     skinPal = skinPal,
                                     leadingIcon = {
-                                        TimerIcon(
-                                            tint = if (timerActive) skinPal.accent else skinPal.textMuted,
-                                            size = 15.dp
+                                        QueueIcon(
+                                            tint = if (playbackState.queue.size > 1) skinPal.accent else skinPal.textMuted,
+                                            size = 14.dp
                                         )
                                     },
-                                    onClick = { showTimerDialog = true },
-                                    testTag = "player_timer_button"
+                                    onClick = { showQueueSheet = true },
+                                    testTag = "player_queue_pill_button"
                                 )
+                                SkinToolPill(
+                                    label = "Tools",
+                                    active = showToolsDrawer || toolsHasActiveState,
+                                    skin = skin,
+                                    skinPal = skinPal,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (showToolsDrawer) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = if (showToolsDrawer || toolsHasActiveState) skinPal.accent else skinPal.textMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    onClick = { showToolsDrawer = !showToolsDrawer },
+                                    testTag = "player_tools_button"
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = showToolsDrawer,
+                                enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                                exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(skinPal.pillBg)
+                                        .border(1.dp, skinPal.pillBorder, RoundedCornerShape(22.dp))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        SkinToolPill(
+                                            label = "Lyrics",
+                                            active = !effectiveLyrics.isNullOrBlank(),
+                                            skin = skin,
+                                            skinPal = skinPal,
+                                            onClick = { showLyricsView = true },
+                                            testTag = "player_lyrics_button"
+                                        )
+                                        SkinToolPill(
+                                            label = speedLabel,
+                                            active = playbackState.playbackSpeed != 1.0f ||
+                                                playbackState.playbackPitch != 1.0f ||
+                                                crossfadeSeconds > 0,
+                                            skin = skin,
+                                            skinPal = skinPal,
+                                            onClick = { showSpeedSheet = true },
+                                            testTag = "player_speed_button"
+                                        )
+                                        SkinToolPill(
+                                            label = timerLabel,
+                                            active = timerActive,
+                                            skin = skin,
+                                            skinPal = skinPal,
+                                            leadingIcon = {
+                                                TimerIcon(
+                                                    tint = if (timerActive) skinPal.accent else skinPal.textMuted,
+                                                    size = 14.dp
+                                                )
+                                            },
+                                            onClick = { showTimerDialog = true },
+                                            testTag = "player_timer_button"
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        SkinToolPill(
+                                            label = "Beat",
+                                            active = preferences.visualizerEnabled,
+                                            skin = skin,
+                                            skinPal = skinPal,
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.GraphicEq,
+                                                    contentDescription = null,
+                                                    tint = if (preferences.visualizerEnabled) skinPal.accent else skinPal.textMuted,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            },
+                                            onClick = { onToggleVisualizer(!preferences.visualizerEnabled) },
+                                            testTag = "player_visualizer_button"
+                                        )
+                                        SkinToolPill(
+                                            label = "PiP Lyrics",
+                                            active = preferences.floatingMiniLyricsEnabled,
+                                            skin = skin,
+                                            skinPal = skinPal,
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PictureInPictureAlt,
+                                                    contentDescription = null,
+                                                    tint = if (preferences.floatingMiniLyricsEnabled) skinPal.accent else skinPal.textMuted,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                val next = !preferences.floatingMiniLyricsEnabled
+                                                onToggleFloatingMiniLyrics(next)
+                                                onShowToast(if (next) "Floating Mini-Lyrics enabled" else "Floating Mini-Lyrics hidden")
+                                            },
+                                            testTag = "player_mini_lyrics_button"
+                                        )
+                                        if (song.id > 0L) {
+                                            SkinToolPill(
+                                                label = "Sync LRC",
+                                                active = false,
+                                                skin = skin,
+                                                skinPal = skinPal,
+                                                onClick = { showSyncLrcEditor = true },
+                                                testTag = "player_sync_lrc_button"
+                                            )
+                                        }
+                                        SkinToolPill(
+                                            label = "Studio",
+                                            active = false,
+                                            skin = skin,
+                                            skinPal = skinPal,
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = skinPal.accent,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                posterInitialLine = activeLyricIndex.coerceAtLeast(0)
+                                                showLyricPosterSheet = true
+                                            },
+                                            testTag = "player_poster_studio_button"
+                                        )
+                                    }
+
+                                    // A-B Loop Practice Bar
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Color.Black.copy(alpha = 0.22f))
+                                            .border(
+                                                1.dp,
+                                                if (abLoopState.isReady) skinPal.accent.copy(alpha = 0.65f) else skinPal.pillBorder,
+                                                RoundedCornerShape(16.dp)
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Repeat,
+                                                    contentDescription = null,
+                                                    tint = if (abLoopState.isReady) skinPal.accent else skinPal.textMuted,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Text(
+                                                    text = "A-B Loop Practice",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (abLoopState.isReady) skinPal.accent else skinPal.textPrimary
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                if (abLoopState.pointAMs != null && abLoopState.pointBMs != null) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .background(if (abLoopState.isEnabled) skinPal.accent else skinPal.pillBg)
+                                                            .clickable(onClick = onToggleAbLoop)
+                                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                            .testTag("ab_loop_toggle_button")
+                                                    ) {
+                                                        Text(
+                                                            text = if (abLoopState.isEnabled) "Active" else "Paused",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (abLoopState.isEnabled) skinPal.onAccent else skinPal.textPrimary
+                                                        )
+                                                    }
+                                                }
+                                                if (abLoopState.pointAMs != null || abLoopState.pointBMs != null) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .background(skinPal.pillBg)
+                                                            .clickable(onClick = onClearAbLoop)
+                                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                            .testTag("ab_loop_clear_button")
+                                                    ) {
+                                                        Text("Clear", style = MaterialTheme.typography.labelSmall, color = skinPal.textMuted)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            SkinToolPill(
+                                                label = abLoopState.pointAMs?.let { "A ${formatDurationMs(it)}" } ?: "Set A",
+                                                active = abLoopState.pointAMs != null,
+                                                skin = skin,
+                                                skinPal = skinPal,
+                                                onClick = onSetAbPointA,
+                                                testTag = "ab_loop_set_a"
+                                            )
+                                            if (abLoopState.pointAMs != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(skinPal.pillBg)
+                                                        .clickable { onNudgeAbA(-250L) }
+                                                        .padding(horizontal = 7.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text("-.25", style = MaterialTheme.typography.labelSmall, color = skinPal.textPrimary)
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(skinPal.pillBg)
+                                                        .clickable { onNudgeAbA(250L) }
+                                                        .padding(horizontal = 7.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text("+.25", style = MaterialTheme.typography.labelSmall, color = skinPal.textPrimary)
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.weight(1f))
+                                            if (abLoopState.pointBMs != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(skinPal.pillBg)
+                                                        .clickable { onNudgeAbB(-250L) }
+                                                        .padding(horizontal = 7.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text("-.25", style = MaterialTheme.typography.labelSmall, color = skinPal.textPrimary)
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(skinPal.pillBg)
+                                                        .clickable { onNudgeAbB(250L) }
+                                                        .padding(horizontal = 7.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text("+.25", style = MaterialTheme.typography.labelSmall, color = skinPal.textPrimary)
+                                                }
+                                            }
+                                            SkinToolPill(
+                                                label = abLoopState.pointBMs?.let { "B ${formatDurationMs(it)}" } ?: "Set B",
+                                                active = abLoopState.pointBMs != null,
+                                                skin = skin,
+                                                skinPal = skinPal,
+                                                onClick = onSetAbPointB,
+                                                testTag = "ab_loop_set_b"
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(4.dp))
@@ -1266,6 +1594,20 @@ fun NowPlayingSheet(
                 )
             }
 
+            if (showOutputSwitcher) {
+                AudioOutputSwitcherSheet(
+                    activeRoute = activeDeviceRoute,
+                    connectedOutputs = connectedOutputs,
+                    savedProfiles = preferences.perDeviceEqProfiles,
+                    onSelectRouteProfile = { route ->
+                        onSelectDeviceProfile(route)
+                        showOutputSwitcher = false
+                    },
+                    onRefreshOutputs = onRefreshOutputs,
+                    onDismiss = { showOutputSwitcher = false }
+                )
+            }
+
             if (showQueueSheet) {
                 QueueBottomSheet(
                     queue = playbackState.queue,
@@ -1273,6 +1615,9 @@ fun NowPlayingSheet(
                     onSelectIndex = onSelectQueueIndex,
                     smartAutoplayEnabled = preferences.smartAutoplayEnabled,
                     onToggleSmartAutoplay = onToggleSmartAutoplay,
+                    onMoveQueueItem = onMoveQueueItem,
+                    onRemoveQueueIndex = onRemoveQueueIndex,
+                    onSortUpcomingByBpm = onSortUpcomingByBpm,
                     onDismiss = { showQueueSheet = false }
                 )
             }
@@ -1282,6 +1627,9 @@ fun NowPlayingSheet(
                     eqSettings = eqSettings,
                     hardwareInfo = eqHardwareInfo,
                     onUpdateEq = onUpdateEqSettings,
+                    activeDeviceRoute = activeDeviceRoute,
+                    savedDeviceProfiles = preferences.perDeviceEqProfiles,
+                    onSelectDeviceProfile = onSelectDeviceProfile,
                     visualizerEnabled = preferences.visualizerEnabled,
                     beatGlowEnabled = preferences.beatGlowEnabled,
                     onToggleVisualizer = onToggleVisualizer,
@@ -1318,7 +1666,7 @@ fun NowPlayingSheet(
                     onAutoFetch = { onFetchLyricsOnline(song, true) },
                     onOpenWebSearch = { showLyricsSearchDialog = true },
                     onPickLrcFile = { onPickLrcFileForSong(song.id) },
-                    onOpenEditor = { showLyricsEditor = true },
+                    onOpenEditor = { showSyncLrcEditor = true },
                     onOpenLyricPoster = {
                         posterInitialLine = activeLyricIndex.coerceAtLeast(0)
                         showLyricPosterSheet = true
@@ -1338,6 +1686,19 @@ fun NowPlayingSheet(
                     secondaryGlow = glowPalette.secondaryGlow,
                     onShowToast = onShowToast,
                     onDismiss = { showLyricPosterSheet = false }
+                )
+            }
+
+            if (showSyncLrcEditor && song.id > 0L) {
+                LrcSyncEditorSheet(
+                    songTitle = song.title,
+                    initialLyrics = effectiveLyrics,
+                    currentPositionMs = playbackState.positionMs,
+                    isPlaying = playbackState.isPlaying,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSeekTo = onSeekTo,
+                    onSaveLyrics = { updated -> onSaveSongLyrics(song.id, updated) },
+                    onDismiss = { showSyncLrcEditor = false }
                 )
             }
         }
@@ -1485,11 +1846,12 @@ private fun SkinToolPill(
                     }
                 } else Modifier
             )
+            .minimumInteractiveComponentSize()
             .clip(shape)
             .background(bgColor)
             .border(if (skin == PlayerSkinId.POP_STICKER) 2.dp else 1.dp, borderColor, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)

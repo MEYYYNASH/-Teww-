@@ -305,8 +305,8 @@ fun ReleasesScreen(
             }
         }
 
-        // Built-in v2.7.0 Release Highlights Card
-        item(key = "releases_v270_highlights") {
+        // Built-in v2.8.0 Release Highlights Card
+        item(key = "releases_v280_highlights") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -314,14 +314,14 @@ fun ReleasesScreen(
                     .background(c.card)
                     .border(1.dp, c.accent.copy(alpha = 0.42f), RoundedCornerShape(26.dp))
                     .padding(20.dp)
-                    .testTag("release_v270_notes_card")
+                    .testTag("release_v280_notes_card")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatusPill(label = "v${BuildConfig.VERSION_NAME}", bgColor = c.accent, textColor = c.onAccent)
-                    StatusPill(label = "Current Build", bgColor = c.softTint, textColor = c.accent)
+                    StatusPill(label = "Flagship Studio", bgColor = c.softTint, textColor = c.accent)
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -331,10 +331,10 @@ fun ReleasesScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• Fixed YouTube cover art extraction (resolved thumbnail URL bug + auto-backfill for existing YouTube downloads)\n" +
-                        "• High-speed multi-segment parallel downloader with 2 MB chunks, 64 KB buffers, concurrent artwork fetch & zero Piped stall when direct streams succeed\n" +
-                        "• Customizable Navigation Dock Studio: switch between New Split Liquid Pill and Old Classic Dock, plus label, highlight & bar-size presets (long-press nav bar anytime)\n" +
-                        "• Added smooth bottom dock scrim & denser frosted glass to stop scrolled track text from bleeding behind the mini player and navigation bar",
+                    text = "• Optical Liquid Glass Studio: live Backdrop Blur (0–40dp) & Glass Opacity sliders, 120Hz Performance Mode toggle, and 1:1 finger-tracked drag lens navigation\n" +
+                        "• Pro Audio Engine: Adaptive 5/10-band EQ, Loudness Normalization, Per-Device EQ Profiles (Bluetooth, Wired & Speaker), Auto-Play on Headset Connect, A–B Loop bar & 8s Sleep Timer fade-out\n" +
+                        "• Creator Studio: 1080p MP4 Lyric Video Share Studio with real track audio & ETA, interactive Sync LRC Editor, and draggable Floating Mini-Lyrics PiP overlay\n" +
+                        "• 5 Theme-Synced Home Widgets (2x2 Mini, 4x1 Compact, 4x2 Music, 4x2 Lyrics, 4x4 Large) + Smart Library tabs (Albums, Artists, Folders, Multi-Select, A–Z Scroller, BPM Mixes & Missing-File Cleaner)",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted
                 )

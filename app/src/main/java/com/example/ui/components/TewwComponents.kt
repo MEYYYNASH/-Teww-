@@ -30,6 +30,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -229,13 +230,20 @@ fun FloatingPillNavBar(
                 ) {
                     val slotWidth = maxWidth / mainTabs.size
                     val clampedIdx = mainSelectedIdx.coerceAtLeast(0)
-                    val indicatorOffsetX by animateDpAsState(
+                    var isDraggingLens by remember { mutableStateOf(false) }
+                    var dragSlotFloat by remember { mutableFloatStateOf(clampedIdx.toFloat()) }
+                    val springOffsetX by animateDpAsState(
                         targetValue = slotWidth * clampedIdx,
                         animationSpec = spring(dampingRatio = 0.78f, stiffness = 430f),
                         label = "splitNavPillX"
                     )
+                    val activeOffsetX = if (isDraggingLens) {
+                        slotWidth * dragSlotFloat.coerceIn(0f, (mainTabs.size - 1).toFloat())
+                    } else {
+                        springOffsetX
+                    }
                     val indicatorAlpha by animateFloatAsState(
-                        targetValue = if (hasMainSelection) 1f else 0f,
+                        targetValue = if (hasMainSelection || isDraggingLens) 1f else 0f,
                         animationSpec = tween(220),
                         label = "splitNavPillAlpha"
                     )
@@ -245,19 +253,55 @@ fun FloatingPillNavBar(
                             activeAccent = activeAccent,
                             highlightStyle = navHighlightStyle,
                             modifier = Modifier
-                                .offset(x = indicatorOffsetX)
+                                .offset(x = activeOffsetX)
                                 .width(slotWidth)
                                 .fillMaxHeight()
                                 .alpha(indicatorAlpha)
+                                .graphicsLayer {
+                                    val s = if (isDraggingLens) 1.04f else 1f
+                                    scaleX = s
+                                    scaleY = s
+                                }
                         )
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(mainTabs.size) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { startOffset ->
+                                        isDraggingLens = true
+                                        val w = (size.width / mainTabs.size.toFloat()).coerceAtLeast(1f)
+                                        dragSlotFloat = ((startOffset.x / w) - 0.5f)
+                                            .coerceIn(0f, (mainTabs.size - 1).toFloat())
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val w = (size.width / mainTabs.size.toFloat()).coerceAtLeast(1f)
+                                        dragSlotFloat = (dragSlotFloat + dragAmount / w)
+                                            .coerceIn(0f, (mainTabs.size - 1).toFloat())
+                                    },
+                                    onDragEnd = {
+                                        val targetIdx = dragSlotFloat.roundToInt()
+                                            .coerceIn(0, mainTabs.lastIndex)
+                                        isDraggingLens = false
+                                        onTabSelected(mainTabs[targetIdx].first)
+                                    },
+                                    onDragCancel = {
+                                        isDraggingLens = false
+                                    }
+                                )
+                            },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        mainTabs.forEach { (tab, label, tag) ->
-                            val isSelected = selectedTab == tab
+                        val previewHoveredIdx = if (isDraggingLens) {
+                            dragSlotFloat.roundToInt().coerceIn(0, mainTabs.lastIndex)
+                        } else {
+                            mainSelectedIdx
+                        }
+                        mainTabs.forEachIndexed { idx, (tab, label, tag) ->
+                            val isSelected = previewHoveredIdx == idx
                             NavTabSlot(
                                 tab = tab,
                                 label = label,
@@ -348,7 +392,8 @@ fun FloatingPillNavBar(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         SearchIcon(
                             tint = searchTint,
-                            size = if (showLabels) 19.dp else 22.dp
+                            size = if (showLabels) 19.dp else 22.dp,
+                            filled = isSearchSelected
                         )
                         if (showLabels) {
                             Spacer(modifier = Modifier.height(1.dp))
@@ -393,7 +438,9 @@ fun FloatingPillNavBar(
                     .testTag("nav_style_classic_pill")
             ) {
                 val slotWidth = maxWidth / items.size
-                val indicatorOffsetX by animateDpAsState(
+                var isDraggingClassic by remember { mutableStateOf(false) }
+                var classicDragFloat by remember { mutableFloatStateOf(selectedIdx.toFloat()) }
+                val springClassicOffsetX by animateDpAsState(
                     targetValue = slotWidth * selectedIdx,
                     animationSpec = spring(
                         dampingRatio = 0.78f,
@@ -401,22 +448,63 @@ fun FloatingPillNavBar(
                     ),
                     label = "navSlidingPillX"
                 )
+                val activeClassicOffsetX = if (isDraggingClassic) {
+                    slotWidth * classicDragFloat.coerceIn(0f, (items.size - 1).toFloat())
+                } else {
+                    springClassicOffsetX
+                }
 
                 NavActiveCapsule(
                     activeAccent = activeAccent,
                     highlightStyle = navHighlightStyle,
                     modifier = Modifier
-                        .offset(x = indicatorOffsetX)
+                        .offset(x = activeClassicOffsetX)
                         .width(slotWidth)
                         .fillMaxHeight()
+                        .graphicsLayer {
+                            val s = if (isDraggingClassic) 1.04f else 1f
+                            scaleX = s
+                            scaleY = s
+                        }
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(items.size) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { startOffset ->
+                                    isDraggingClassic = true
+                                    val w = (size.width / items.size.toFloat()).coerceAtLeast(1f)
+                                    classicDragFloat = ((startOffset.x / w) - 0.5f)
+                                        .coerceIn(0f, (items.size - 1).toFloat())
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val w = (size.width / items.size.toFloat()).coerceAtLeast(1f)
+                                    classicDragFloat = (classicDragFloat + dragAmount / w)
+                                        .coerceIn(0f, (items.size - 1).toFloat())
+                                },
+                                onDragEnd = {
+                                    val targetIdx = classicDragFloat.roundToInt()
+                                        .coerceIn(0, items.lastIndex)
+                                    isDraggingClassic = false
+                                    onTabSelected(items[targetIdx].first)
+                                },
+                                onDragCancel = {
+                                    isDraggingClassic = false
+                                }
+                            )
+                        },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items.forEach { (tab, label, tag) ->
-                        val isSelected = selectedTab == tab
+                    val activePreviewIdx = if (isDraggingClassic) {
+                        classicDragFloat.roundToInt().coerceIn(0, items.lastIndex)
+                    } else {
+                        selectedIdx
+                    }
+                    items.forEachIndexed { idx, (tab, label, tag) ->
+                        val isSelected = activePreviewIdx == idx
                         NavTabSlot(
                             tab = tab,
                             label = label,
@@ -550,11 +638,11 @@ private fun NavTabSlot(
             }
         ) {
             when (tab) {
-                TewwTab.HOME -> HomeIcon(tint = contentTint, size = iconSize)
-                TewwTab.DISCOVER -> PlayIcon(tint = contentTint, size = iconSize - 1.dp)
-                TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = iconSize)
-                TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = iconSize)
-                TewwTab.PROFILE -> ProfileIcon(tint = contentTint, size = iconSize)
+                TewwTab.HOME -> HomeIcon(tint = contentTint, size = iconSize, filled = isSelected)
+                TewwTab.DISCOVER -> PlayIcon(tint = contentTint, size = iconSize - 1.dp, filled = isSelected)
+                TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = iconSize, filled = isSelected)
+                TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = iconSize, filled = isSelected)
+                TewwTab.PROFILE -> ProfileIcon(tint = contentTint, size = iconSize, filled = isSelected)
             }
         }
         if (showLabel) {

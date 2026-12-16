@@ -22,7 +22,9 @@ data class ParsedAudioMetadata(
     val album: String,
     val durationMs: Long,
     val artworkPath: String?,
-    val hue: Float
+    val hue: Float,
+    val genre: String = "",
+    val year: String = ""
 )
 
 class AudioFileImporter(private val context: Context) {
@@ -66,7 +68,10 @@ class AudioFileImporter(private val context: Context) {
             filePath = destFile.absolutePath,
             artworkPath = meta.artworkPath,
             fileSizeBytes = destFile.length(),
-            formatLabel = ext.uppercase()
+            formatLabel = ext.uppercase(),
+            year = meta.year,
+            genre = meta.genre,
+            bpm = LibraryRepository.estimateTrackBpm(meta.title, meta.genre, meta.durationMs)
         )
     }
 
@@ -139,6 +144,8 @@ class AudioFileImporter(private val context: Context) {
         var title: String? = null
         var artist: String? = null
         var album: String? = null
+        var genre: String? = null
+        var year: String? = null
         var durationMs = 0L
         var artworkBytes: ByteArray? = null
 
@@ -151,6 +158,10 @@ class AudioFileImporter(private val context: Context) {
                 ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
                     ?.trim()?.takeIf { it.isNotBlank() }
             album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                ?.trim().orEmpty()
+            genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                ?.trim().orEmpty()
+            year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
                 ?.trim().orEmpty()
             durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
@@ -185,7 +196,9 @@ class AudioFileImporter(private val context: Context) {
             album = album.orEmpty(),
             durationMs = durationMs,
             artworkPath = artworkPath,
-            hue = finalHue
+            hue = finalHue,
+            genre = genre.orEmpty(),
+            year = year.orEmpty()
         )
     }
 

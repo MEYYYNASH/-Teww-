@@ -2,6 +2,7 @@ package com.example.data
 
 import com.example.data.local.SongEntity
 import com.example.network.NewPipeMusicEngine
+import java.io.File
 import kotlin.math.abs
 
 data class DuplicateCandidate(
@@ -180,5 +181,23 @@ object SmartAutoplayPicker {
                 score
             }.thenBy { it.lastPlayedAt }
         ).take(count)
+    }
+}
+
+/**
+ * Identifies library song records whose underlying local audio file was moved or deleted from storage.
+ */
+object MissingFileScanner {
+
+    fun findMissingFiles(songs: List<SongEntity>): List<SongEntity> {
+        return songs.filter { song ->
+            val path = song.filePath.trim()
+            song.id > 0L &&
+                path.isNotEmpty() &&
+                !path.startsWith("http://", ignoreCase = true) &&
+                !path.startsWith("https://", ignoreCase = true) &&
+                !path.startsWith("content://", ignoreCase = true) &&
+                !File(path).exists()
+        }
     }
 }

@@ -518,7 +518,7 @@ fun PlaybackSpeedAndCrossfadeSheet(
 }
 
 /**
- * Full Audio Tag & Cover Art Editor Dialog supporting Title, Artist, Album, Year, Genre,
+ * Full Audio Tag & Cover Art Editor Dialog supporting Title, Artist, Album, Year, Genre, BPM,
  * zero-permission Android Photo Picker cover art selection, and cover art URL pasting.
  */
 @Composable
@@ -533,6 +533,7 @@ fun AudioTagAndArtworkEditorDialog(
         album: String,
         year: String,
         genre: String,
+        bpm: Int,
         artworkPath: String?
     ) -> Unit,
     onDismiss: () -> Unit
@@ -543,6 +544,7 @@ fun AudioTagAndArtworkEditorDialog(
     var album by remember(song.id) { mutableStateOf(song.album) }
     var year by remember(song.id) { mutableStateOf(song.year) }
     var genre by remember(song.id) { mutableStateOf(song.genre) }
+    var bpmText by remember(song.id) { mutableStateOf(if (song.bpm > 0) song.bpm.toString() else "") }
     var removedArtwork by remember(song.id) { mutableStateOf(false) }
     var customArtUrl by remember(song.id) { mutableStateOf("") }
     var showUrlField by remember(song.id) { mutableStateOf(false) }
@@ -693,7 +695,7 @@ fun AudioTagAndArtworkEditorDialog(
                         onValueChange = { year = it.filter { ch -> ch.isDigit() }.take(4) },
                         placeholder = "Year",
                         modifier = Modifier
-                            .weight(0.42f)
+                            .weight(0.32f)
                             .testTag("edit_meta_year")
                     )
                     EditorialPillInput(
@@ -701,8 +703,16 @@ fun AudioTagAndArtworkEditorDialog(
                         onValueChange = { genre = it },
                         placeholder = "Genre",
                         modifier = Modifier
-                            .weight(0.58f)
+                            .weight(0.42f)
                             .testTag("edit_meta_genre")
+                    )
+                    EditorialPillInput(
+                        value = bpmText,
+                        onValueChange = { bpmText = it.filter { ch -> ch.isDigit() }.take(3) },
+                        placeholder = "BPM",
+                        modifier = Modifier
+                            .weight(0.26f)
+                            .testTag("edit_meta_bpm")
                     )
                 }
             }
@@ -710,7 +720,8 @@ fun AudioTagAndArtworkEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onSave(title, artist, album, year, genre, effectiveArtworkPath)
+                    val parsedBpm = bpmText.toIntOrNull()?.coerceIn(0, 300) ?: 0
+                    onSave(title, artist, album, year, genre, parsedBpm, effectiveArtworkPath)
                 },
                 modifier = Modifier.testTag("edit_meta_save")
             ) {
@@ -724,3 +735,194 @@ fun AudioTagAndArtworkEditorDialog(
         }
     )
 }
+
+/**
+ * Optical Liquid Glass & Pro Playback Behavior settings card:
+ * Backdrop Blur (0-40dp), Glass Opacity (35%-98%), Performance Mode,
+ * Auto-Play on Headset Connect, and Floating Mini-Lyrics Pill overlay.
+ */
+@Composable
+fun OpticalGlassAndBehaviorSettingsCard(
+    backdropBlurDp: Float,
+    glassOpacity: Float,
+    performanceModeEnabled: Boolean,
+    autoPlayOnHeadsetConnect: Boolean,
+    floatingMiniLyricsEnabled: Boolean,
+    onChangeBackdropBlurDp: (Float) -> Unit,
+    onChangeGlassOpacity: (Float) -> Unit,
+    onTogglePerformanceMode: (Boolean) -> Unit,
+    onToggleAutoPlayOnHeadsetConnect: (Boolean) -> Unit,
+    onToggleFloatingMiniLyrics: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTewwColors.current
+    val opacityPercent = (glassOpacity.coerceIn(0.35f, 0.98f) * 100f).roundToInt()
+    val blurValue = backdropBlurDp.coerceIn(0f, 40f).roundToInt()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Optical Liquid Glass",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.text
+                )
+                Text(
+                    text = "Refraction depth, opacity & 120Hz performance posture",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(c.softTint)
+                    .border(1.dp, c.accent.copy(alpha = 0.45f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (performanceModeEnabled) "PERF" else "${blurValue}dp",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.accent
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Backdrop Blur",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.text
+                )
+                Text(
+                    text = if (performanceModeEnabled) "Bypassed (Perf Mode)" else "${blurValue} dp",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (performanceModeEnabled) c.muted else c.accent
+                )
+            }
+            Slider(
+                value = backdropBlurDp.coerceIn(0f, 40f),
+                onValueChange = { onChangeBackdropBlurDp(it.roundToInt().toFloat()) },
+                valueRange = 0f..40f,
+                enabled = !performanceModeEnabled,
+                colors = SliderDefaults.colors(
+                    thumbColor = c.accent,
+                    activeTrackColor = c.accent,
+                    inactiveTrackColor = c.segmentedBg
+                ),
+                modifier = Modifier.testTag("optical_blur_slider")
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Glass Opacity",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.text
+                )
+                Text(
+                    text = "$opacityPercent%",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.accentSecondary
+                )
+            }
+            Slider(
+                value = glassOpacity.coerceIn(0.35f, 0.98f),
+                onValueChange = { raw ->
+                    val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(0.35f, 0.98f)
+                    onChangeGlassOpacity(snapped)
+                },
+                valueRange = 0.35f..0.98f,
+                colors = SliderDefaults.colors(
+                    thumbColor = c.accentSecondary,
+                    activeTrackColor = c.accentSecondary,
+                    inactiveTrackColor = c.segmentedBg
+                ),
+                modifier = Modifier.testTag("optical_opacity_slider")
+            )
+        }
+
+        HorizontalDivider(color = c.border, thickness = 1.dp)
+
+        OpticalSwitchRow(
+            title = "Performance Mode",
+            subtitle = "Lower blur & beat visualizers for silky 120Hz speed and battery",
+            checked = performanceModeEnabled,
+            onCheckedChange = onTogglePerformanceMode,
+            tag = "settings_performance_mode_switch"
+        )
+        HorizontalDivider(color = c.border, thickness = 1.dp)
+        OpticalSwitchRow(
+            title = "Auto-Play on Headset Connect",
+            subtitle = "Resume music automatically when Bluetooth or wired headphones attach",
+            checked = autoPlayOnHeadsetConnect,
+            onCheckedChange = onToggleAutoPlayOnHeadsetConnect,
+            tag = "settings_headset_autoplay_switch"
+        )
+        HorizontalDivider(color = c.border, thickness = 1.dp)
+        OpticalSwitchRow(
+            title = "Floating Mini-Lyrics Pill",
+            subtitle = "Show a draggable synced lyric overlay while browsing Home or Library",
+            checked = floatingMiniLyricsEnabled,
+            onCheckedChange = onToggleFloatingMiniLyrics,
+            tag = "settings_floating_lyrics_switch"
+        )
+    }
+}
+
+@Composable
+private fun OpticalSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    tag: String
+) {
+    val c = LocalTewwColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = c.text
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.muted
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        EditorialSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(tag)
+        )
+    }
+}
+

@@ -45,6 +45,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -81,13 +83,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Speaker
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.example.data.AudioDeviceRoute
 import com.example.data.EqSettings
 import com.example.data.LyricsParser
+import com.example.data.SettingsDataStore
+import com.example.playback.ConnectedAudioOutput
 import com.example.playback.EqHardwareInfo
 import com.example.playback.REVERB_PRESET_OPTIONS
+import com.example.playback.TEN_BAND_LABELS
 import com.example.playback.TEWW_EQ_PRESETS
 import com.example.ui.theme.LocalTewwColors
 import kotlinx.coroutines.Dispatchers
@@ -201,56 +214,52 @@ private fun sampleGlowFromBitmap(
     isDark: Boolean,
     recycleAfter: Boolean
 ): ArtworkGlowPalette? {
-    var rSum = 0L
-    var gSum = 0L
-    var bSum = 0L
-    var count = 0L
-    var bestSat = -1f
-    var vibrantColor = android.graphics.Color.rgb(111, 140, 255)
-    val hsv = FloatArray(3)
-
-    val w = bmp.width
-    val h = bmp.height
-    for (y in 0 until h step 2) {
-        for (x in 0 until w step 2) {
-            val px = bmp.getPixel(x, y)
-            val r = android.graphics.Color.red(px)
-            val g = android.graphics.Color.green(px)
-            val b = android.graphics.Color.blue(px)
-            rSum += r
-            gSum += g
-            bSum += b
-            count++
-            android.graphics.Color.RGBToHSV(r, g, b, hsv)
-            val score = hsv[1] * (1f - abs(hsv[2] - 0.56f))
-            if (score > bestSat && hsv[2] > 0.16f && hsv[2] < 0.94f) {
-                bestSat = score
-                vibrantColor = px
-            }
-        }
-    }
+    val palette = runCatching {
+        androidx.palette.graphics.Palette.from(bmp).maximumColorCount(16).generate()
+    }.getOrNull()
     if (recycleAfter) bmp.recycle()
-    if (count == 0L) return null
+    if (palette == null) return null
 
-    val avgR = (rSum / count).toInt()
-    val avgG = (gSum / count).toInt()
-    val avgB = (bSum / count).toInt()
+    val primaryInt = if (isDark) {
+        palette.getVibrantColor(
+            palette.getLightVibrantColor(
+                palette.getDominantColor(android.graphics.Color.rgb(111, 140, 255))
+            )
+        )
+    } else {
+        palette.getDarkVibrantColor(
+            palette.getVibrantColor(
+                palette.getDominantColor(android.graphics.Color.rgb(79, 108, 224))
+            )
+        )
+    }
 
+    val hsv = FloatArray(3)
     android.graphics.Color.RGBToHSV(
-        android.graphics.Color.red(vibrantColor),
-        android.graphics.Color.green(vibrantColor),
-        android.graphics.Color.blue(vibrantColor),
+        android.graphics.Color.red(primaryInt),
+        android.graphics.Color.green(primaryInt),
+        android.graphics.Color.blue(primaryInt),
         hsv
     )
     val primaryHue = hsv[0]
-    val primarySat = hsv[1].coerceIn(0.48f, 0.88f)
+    val primarySat = hsv[1].coerceIn(0.46f, 0.88f)
     val primary = Color.hsl(
         hue = primaryHue,
         saturation = primarySat,
-        lightness = if (isDark) 0.62f else 0.44f
+        lightness = if (isDark) 0.62f else 0.42f
     )
 
-    android.graphics.Color.RGBToHSV(avgR, avgG, avgB, hsv)
+    val secondarySwatch = palette.darkMutedSwatch
+        ?: palette.mutedSwatch
+        ?: palette.lightMutedSwatch
+        ?: palette.dominantSwatch
+    val secondaryInt = secondarySwatch?.rgb ?: primaryInt
+    android.graphics.Color.RGBToHSV(
+        android.graphics.Color.red(secondaryInt),
+        android.graphics.Color.green(secondaryInt),
+        android.graphics.Color.blue(secondaryInt),
+        hsv
+    )
     val secondaryHue = if (abs(hsv[0] - primaryHue) < 18f) {
         (primaryHue + 38f) % 360f
     } else {
@@ -258,8 +267,8 @@ private fun sampleGlowFromBitmap(
     }
     val secondary = Color.hsl(
         hue = secondaryHue,
-        saturation = hsv[1].coerceIn(0.40f, 0.82f),
-        lightness = if (isDark) 0.54f else 0.50f
+        saturation = hsv[1].coerceIn(0.38f, 0.82f),
+        lightness = if (isDark) 0.54f else 0.48f
     )
     val wash = Color.hsl(
         hue = primaryHue,
@@ -993,14 +1002,17 @@ fun LyricsWebSearchDialog(
 }
 
 /**
- * In-app 5-band Equalizer, Bass Boost, 3D Surround Virtualizer & Studio Reverb FX deck
- * backed by native Android DSP effects.
+ * In-app Adaptive 5-band hardware + 10-band interpolated Equalizer, Bass Boost,
+ * 3D Surround Virtualizer, Studio Reverb, Loudness Normalization, and Per-Device Profiles.
  */
 @Composable
 fun EqualizerBottomSheet(
     eqSettings: EqSettings,
     hardwareInfo: EqHardwareInfo,
     onUpdateEq: (EqSettings) -> Unit,
+    activeDeviceRoute: AudioDeviceRoute = AudioDeviceRoute.SPEAKER,
+    savedDeviceProfiles: Map<AudioDeviceRoute, EqSettings> = emptyMap(),
+    onSelectDeviceProfile: (AudioDeviceRoute) -> Unit = {},
     visualizerEnabled: Boolean = true,
     beatGlowEnabled: Boolean = true,
     onToggleVisualizer: (Boolean) -> Unit = {},
@@ -1010,6 +1022,9 @@ fun EqualizerBottomSheet(
     val c = LocalTewwColors.current
     val minMb = hardwareInfo.minLevelMb.coerceAtMost(-600)
     val maxMb = hardwareInfo.maxLevelMb.coerceAtLeast(600)
+    var tenBandMode by remember {
+        mutableStateOf(eqSettings.tenBandLevelsMb.size == 10 && eqSettings.tenBandLevelsMb.any { it != 0 })
+    }
 
     Box(
         modifier = Modifier
@@ -1060,7 +1075,7 @@ fun EqualizerBottomSheet(
                         )
                         Text(
                             text = if (hardwareInfo.isAttached) {
-                                "Live DSP · 5-Band EQ, Surround & Reverb active"
+                                "Live DSP · ${activeDeviceRoute.label} Profile active"
                             } else {
                                 "Applies automatically when playback starts"
                             },
@@ -1077,7 +1092,85 @@ fun EqualizerBottomSheet(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Per-Device EQ Profile Selector + 5/10-Band Mode Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AudioDeviceRoute.entries.forEach { route ->
+                            val isSelected = route == activeDeviceRoute
+                            val hasCustom = savedDeviceProfiles.containsKey(route)
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) c.softTint else c.segmentedBg)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) c.accent else c.border,
+                                        CircleShape
+                                    )
+                                    .clickable { onSelectDeviceProfile(route) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("eq_device_${route.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = route.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (isSelected) c.accent else c.text
+                                )
+                                if (hasCustom) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(c.accentSecondary)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.segmentedBg)
+                            .border(1.dp, c.border, CircleShape)
+                            .padding(2.dp)
+                    ) {
+                        listOf(false to "5B", true to "10B").forEach { (isTen, tagLabel) ->
+                            val active = tenBandMode == isTen
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) c.accent else Color.Transparent)
+                                    .clickable { tenBandMode = isTen }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .testTag(if (isTen) "eq_mode_10band" else "eq_mode_5band")
+                            ) {
+                                Text(
+                                    text = tagLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (active) c.onAccent else c.muted
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Presets row
                 Row(
@@ -1094,10 +1187,11 @@ fun EqualizerBottomSheet(
                                 .background(if (active) c.accent else c.segmentedBg)
                                 .clickable {
                                     onUpdateEq(
-                                        EqSettings(
+                                        eqSettings.copy(
                                             enabled = true,
                                             presetName = preset.name,
                                             bandLevelsMb = preset.bandLevelsMb,
+                                            tenBandLevelsMb = preset.tenBandLevelsMb,
                                             bassBoostStrength = preset.bassBoostStrength,
                                             virtualizerStrength = preset.virtualizerStrength,
                                             reverbPreset = preset.reverbPreset
@@ -1120,54 +1214,110 @@ fun EqualizerBottomSheet(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 5-band sliders
-                for (bandIdx in 0 until 5) {
-                    val label = hardwareInfo.bandLabels.getOrElse(bandIdx) { "Band ${bandIdx + 1}" }
-                    val levelMb = (eqSettings.bandLevelsMb.getOrNull(bandIdx) ?: 0).coerceIn(minMb, maxMb)
-                    val db = levelMb / 100f
-                    val dbText = if (db >= 0f) "+${String.format(java.util.Locale.US, "%.1f", db)} dB"
-                    else "${String.format(java.util.Locale.US, "%.1f", db)} dB"
+                if (tenBandMode) {
+                    // 10-band interpolated EQ sliders (31Hz .. 16kHz)
+                    for (bandIdx in 0 until 10) {
+                        val label = TEN_BAND_LABELS.getOrElse(bandIdx) { "${bandIdx + 1}" }
+                        val levelMb = (eqSettings.tenBandLevelsMb.getOrNull(bandIdx) ?: 0).coerceIn(minMb, maxMb)
+                        val db = levelMb / 100f
+                        val dbText = if (db >= 0f) "+${String.format(java.util.Locale.US, "%.1f", db)} dB"
+                        else "${String.format(java.util.Locale.US, "%.1f", db)} dB"
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = c.text,
-                            modifier = Modifier.width(64.dp)
-                        )
-                        Slider(
-                            value = levelMb.toFloat(),
-                            onValueChange = { raw ->
-                                val nextBands = eqSettings.bandLevelsMb.toMutableList()
-                                while (nextBands.size < 5) nextBands.add(0)
-                                nextBands[bandIdx] = raw.roundToInt()
-                                onUpdateEq(
-                                    eqSettings.copy(
-                                        enabled = true,
-                                        presetName = "Custom",
-                                        bandLevelsMb = nextBands
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${label}Hz",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.text,
+                                modifier = Modifier.width(64.dp)
+                            )
+                            Slider(
+                                value = levelMb.toFloat(),
+                                onValueChange = { raw ->
+                                    val nextTen = eqSettings.tenBandLevelsMb.toMutableList()
+                                    while (nextTen.size < 10) nextTen.add(0)
+                                    nextTen[bandIdx] = raw.roundToInt()
+                                    val summaryFive = listOf(nextTen[0], nextTen[2], nextTen[4], nextTen[6], nextTen[9])
+                                    onUpdateEq(
+                                        eqSettings.copy(
+                                            enabled = true,
+                                            presetName = "Custom",
+                                            bandLevelsMb = summaryFive,
+                                            tenBandLevelsMb = nextTen
+                                        )
                                     )
-                                )
-                            },
-                            valueRange = minMb.toFloat()..maxMb.toFloat(),
-                            enabled = eqSettings.enabled,
-                            colors = SliderDefaults.colors(
-                                thumbColor = c.accent,
-                                activeTrackColor = c.accent,
-                                inactiveTrackColor = c.segmentedBg
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = dbText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (eqSettings.enabled) c.accent else c.muted,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.width(60.dp)
-                        )
+                                },
+                                valueRange = minMb.toFloat()..maxMb.toFloat(),
+                                enabled = eqSettings.enabled,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = c.accent,
+                                    activeTrackColor = c.accent,
+                                    inactiveTrackColor = c.segmentedBg
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = dbText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (eqSettings.enabled) c.accent else c.muted,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(60.dp)
+                            )
+                        }
+                    }
+                } else {
+                    // 5-band sliders (synced smoothly with 10-band curve)
+                    for (bandIdx in 0 until 5) {
+                        val label = hardwareInfo.bandLabels.getOrElse(bandIdx) { "Band ${bandIdx + 1}" }
+                        val levelMb = (eqSettings.bandLevelsMb.getOrNull(bandIdx) ?: 0).coerceIn(minMb, maxMb)
+                        val db = levelMb / 100f
+                        val dbText = if (db >= 0f) "+${String.format(java.util.Locale.US, "%.1f", db)} dB"
+                        else "${String.format(java.util.Locale.US, "%.1f", db)} dB"
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.text,
+                                modifier = Modifier.width(64.dp)
+                            )
+                            Slider(
+                                value = levelMb.toFloat(),
+                                onValueChange = { raw ->
+                                    val nextBands = eqSettings.bandLevelsMb.toMutableList()
+                                    while (nextBands.size < 5) nextBands.add(0)
+                                    nextBands[bandIdx] = raw.roundToInt()
+                                    onUpdateEq(
+                                        eqSettings.copy(
+                                            enabled = true,
+                                            presetName = "Custom",
+                                            bandLevelsMb = nextBands,
+                                            tenBandLevelsMb = SettingsDataStore.expandFiveToTenBands(nextBands)
+                                        )
+                                    )
+                                },
+                                valueRange = minMb.toFloat()..maxMb.toFloat(),
+                                enabled = eqSettings.enabled,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = c.accent,
+                                    activeTrackColor = c.accent,
+                                    inactiveTrackColor = c.segmentedBg
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = dbText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (eqSettings.enabled) c.accent else c.muted,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(60.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1258,6 +1408,70 @@ fun EqualizerBottomSheet(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
+
+                // Loudness Normalization toggle + target gain
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.segmentedBg.copy(alpha = 0.65f))
+                        .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                        .clickable {
+                            onUpdateEq(
+                                eqSettings.copy(
+                                    loudnessNormalizationEnabled = !eqSettings.loudnessNormalizationEnabled
+                                )
+                            )
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Loudness Normalization",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.text
+                        )
+                        Text(
+                            text = if (eqSettings.loudnessNormalizationEnabled) {
+                                "+${String.format(java.util.Locale.US, "%.1f", eqSettings.loudnessTargetGainMb / 100f)} dB perceived balance"
+                            } else {
+                                "Balances quiet & loud tracks cleanly"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    EditorialSwitch(
+                        checked = eqSettings.loudnessNormalizationEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateEq(eqSettings.copy(loudnessNormalizationEnabled = enabled))
+                        },
+                        modifier = Modifier.testTag("eq_loudness_switch")
+                    )
+                }
+
+                if (eqSettings.loudnessNormalizationEnabled) {
+                    Slider(
+                        value = eqSettings.loudnessTargetGainMb.toFloat(),
+                        onValueChange = { raw ->
+                            onUpdateEq(
+                                eqSettings.copy(
+                                    loudnessTargetGainMb = raw.roundToInt().coerceIn(0, 900)
+                                )
+                            )
+                        },
+                        valueRange = 0f..900f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = c.accent,
+                            activeTrackColor = c.accent,
+                            inactiveTrackColor = c.segmentedBg
+                        ),
+                        modifier = Modifier.testTag("eq_loudness_slider")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Studio Reverb presets
                 Text(
@@ -1370,9 +1584,12 @@ fun EqualizerBottomSheet(
                                     enabled = eqSettings.enabled,
                                     presetName = "Flat",
                                     bandLevelsMb = listOf(0, 0, 0, 0, 0),
+                                    tenBandLevelsMb = List(10) { 0 },
                                     bassBoostStrength = 0,
                                     virtualizerStrength = 0,
-                                    reverbPreset = 0
+                                    reverbPreset = 0,
+                                    loudnessNormalizationEnabled = eqSettings.loudnessNormalizationEnabled,
+                                    loudnessTargetGainMb = eqSettings.loudnessTargetGainMb
                                 )
                             )
                         },
@@ -1388,3 +1605,173 @@ fun EqualizerBottomSheet(
         }
     }
 }
+
+/**
+ * Audio Output Switcher & Route EQ Profile Picker bottom sheet.
+ * Lists connected Speakers, Wired/USB headphones, and Bluetooth audio devices.
+ */
+@Composable
+fun AudioOutputSwitcherSheet(
+    activeRoute: AudioDeviceRoute,
+    connectedOutputs: List<ConnectedAudioOutput>,
+    savedProfiles: Map<AudioDeviceRoute, EqSettings>,
+    onSelectRouteProfile: (AudioDeviceRoute) -> Unit,
+    onRefreshOutputs: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    val context = LocalContext.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.56f))
+            .clickable(onClick = onDismiss)
+            .testTag("output_switcher_sheet"),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = c.cardOpaque,
+            border = BorderStroke(1.dp, c.border)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(c.border)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Audio Output & Profiles",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = c.text
+                        )
+                        Text(
+                            text = "Connected route · Auto-switches per-device EQ curves",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.softTint)
+                            .clickable(onClick = onRefreshOutputs)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Refresh",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.accent
+                        )
+                    }
+                }
+
+                connectedOutputs.forEach { dev ->
+                    val icon = when (dev.route) {
+                        AudioDeviceRoute.BLUETOOTH -> Icons.Rounded.Bluetooth
+                        AudioDeviceRoute.WIRED -> Icons.Rounded.Headphones
+                        AudioDeviceRoute.SPEAKER -> Icons.Rounded.Speaker
+                    }
+                    val profilePreset = savedProfiles[dev.route]?.presetName
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (dev.isActive) c.softTint else c.bg)
+                            .border(
+                                1.dp,
+                                if (dev.isActive) c.accent else c.border,
+                                RoundedCornerShape(18.dp)
+                            )
+                            .clickable { onSelectRouteProfile(dev.route) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("output_device_${dev.route.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = dev.typeLabel,
+                            tint = if (dev.isActive) c.accent else c.muted,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = dev.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (dev.isActive) c.accent else c.text
+                            )
+                            Text(
+                                text = buildString {
+                                    append(dev.typeLabel)
+                                    if (!profilePreset.isNullOrBlank()) append(" · EQ: $profilePreset")
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.muted
+                            )
+                        }
+                        if (dev.isActive) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Active output",
+                                tint = c.accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = c.border, thickness = 1.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EditorialSecondaryButton(
+                        text = "Bluetooth Settings",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    EditorialPrimaryButton(
+                        text = "Done",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+

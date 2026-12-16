@@ -19,8 +19,8 @@ android {
     applicationId = APP_ID
     minSdk = 24
     targetSdk = 36
-    versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 11
-    versionName = System.getenv("VERSION_NAME") ?: "2.7.0"
+    versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 12
+    versionName = System.getenv("VERSION_NAME") ?: "2.8.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -128,6 +128,7 @@ dependencies {
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   implementation(libs.newpipe.extractor)
+  implementation(libs.androidx.palette.ktx)
   coreLibraryDesugaring(libs.desugar.jdk.libs)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)

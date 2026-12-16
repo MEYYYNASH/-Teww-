@@ -22,6 +22,13 @@ data class FormatStat(
     val share: Float
 )
 
+data class MonthlyRecapStat(
+    val monthKey: String,
+    val monthLabel: String,
+    val totalSeconds: Long,
+    val activeDays: Int
+)
+
 data class ListeningWrappedSummary(
     val totalSeconds: Long = 0L,
     val todaySeconds: Long = 0L,
@@ -35,6 +42,7 @@ data class ListeningWrappedSummary(
     val topArtists: List<ArtistStat> = emptyList(),
     val topTrack: SongEntity? = null,
     val formatBreakdown: List<FormatStat> = emptyList(),
+    val monthlyRecaps: List<MonthlyRecapStat> = emptyList(),
     val uniqueArtistsCount: Int = 0
 ) {
     val totalMinutes: Long get() = totalSeconds / 60L
@@ -333,6 +341,29 @@ class ListeningStatsStore(private val storageFile: File) {
             val totalPlaysComputed = maxOf(snap.totalPlays, librarySongs.sumOf { it.playCount })
             val uniqueArtists = maxOf(combinedArtistNames.size, topArtists.size)
 
+            val monthlyRecaps = snap.dailySeconds.entries
+                .mapNotNull { (dayKey, secs) ->
+                    val parsed = runCatching { LocalDate.parse(dayKey) }.getOrNull() ?: return@mapNotNull null
+                    val monthKey = dayKey.take(7)
+                    Triple(monthKey, parsed, secs)
+                }
+                .groupBy { it.first }
+                .entries
+                .sortedByDescending { it.key }
+                .take(6)
+                .map { (monthKey, entries) ->
+                    val sampleDate = entries.first().second
+                    val monthTitle = sampleDate.month.name.lowercase()
+                        .replaceFirstChar { it.uppercase() }
+                        .take(3) + " " + sampleDate.year
+                    MonthlyRecapStat(
+                        monthKey = monthKey,
+                        monthLabel = monthTitle,
+                        totalSeconds = entries.sumOf { it.third },
+                        activeDays = entries.count { it.third >= 10L }
+                    )
+                }
+
             return ListeningWrappedSummary(
                 totalSeconds = snap.totalSeconds,
                 todaySeconds = todaySec,
@@ -346,6 +377,7 @@ class ListeningStatsStore(private val storageFile: File) {
                 topArtists = topArtists,
                 topTrack = topTrack,
                 formatBreakdown = formatBreakdown,
+                monthlyRecaps = monthlyRecaps,
                 uniqueArtistsCount = uniqueArtists
             )
         }
@@ -491,7 +523,44 @@ object SmartMixGenerator {
             )
         }
 
-        // 5. High-Res & Fresh Imports
+        // 5. High Energy (120+ BPM) & Chill (<90 BPM) Smart Mixes
+        val highEnergy = songs.filter {
+            it.bpm >= 120 ||
+                it.title.contains("sped up", true) ||
+                it.title.contains("remix", true) ||
+                it.genre.contains("dance", true) ||
+                it.genre.contains("edm", true)
+        }.sortedByDescending { it.bpm }.take(18)
+        if (highEnergy.size >= 2) {
+            mixes += DailyMix(
+                id = "mix_high_energy",
+                title = "High Energy (120+ BPM)",
+                khmerSubtitle = "ចង្វាក់ញាប់ & ថាមពល",
+                moodTag = "UPBEAT TEMPO · ${highEnergy.size} TRACKS",
+                accentHue = 8f,
+                songs = highEnergy
+            )
+        }
+
+        val chillSlow = songs.filter {
+            (it.bpm in 1..89) ||
+                it.title.contains("slow", true) ||
+                it.genre.contains("chill", true) ||
+                it.genre.contains("acoustic", true) ||
+                it.genre.contains("lofi", true)
+        }.sortedBy { if (it.bpm > 0) it.bpm else 80 }.take(18)
+        if (chillSlow.size >= 2) {
+            mixes += DailyMix(
+                id = "mix_chill_tempo",
+                title = "Chill & Slowed",
+                khmerSubtitle = "សំឡេងស្រទន់ ស្ងប់ស្ងាត់",
+                moodTag = "DOWNTEMPO · ${chillSlow.size} TRACKS",
+                accentHue = 248f,
+                songs = chillSlow
+            )
+        }
+
+        // 6. High-Res & Fresh Imports
         val fresh = songs.sortedByDescending { it.createdAt }.take(15)
         if (fresh.size >= 2 && fresh.map { it.id } != rotation.map { it.id }) {
             mixes += DailyMix(

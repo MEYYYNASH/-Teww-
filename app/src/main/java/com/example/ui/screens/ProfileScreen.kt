@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,6 +48,7 @@ import com.example.ui.components.FolderIcon
 import com.example.ui.components.GlassThemePickerSection
 import com.example.ui.components.LyricsStudioSettingsCard
 import com.example.ui.components.NavigationStudioSettingsCard
+import com.example.ui.components.OpticalGlassAndBehaviorSettingsCard
 import com.example.ui.components.ServerIcon
 import com.example.ui.components.TagReleaseIcon
 import com.example.ui.components.formatBytesReadable
@@ -100,7 +103,13 @@ fun ProfileScreen(
     onSelectNavLabelMode: (NavLabelMode) -> Unit = {},
     onSelectNavHighlightStyle: (NavHighlightStyle) -> Unit = {},
     onSelectNavDensity: (NavDensity) -> Unit = {},
-    onOpenNavCustomizerSheet: () -> Unit = {}
+    onOpenNavCustomizerSheet: () -> Unit = {},
+    onChangeBackdropBlurDp: (Float) -> Unit = {},
+    onChangeGlassOpacity: (Float) -> Unit = {},
+    onTogglePerformanceMode: (Boolean) -> Unit = {},
+    onToggleAutoPlayOnHeadsetConnect: (Boolean) -> Unit = {},
+    onToggleFloatingMiniLyrics: (Boolean) -> Unit = {},
+    onPinWidgetVariant: (String) -> Unit = { onPinMiniPlayerWidget() }
 ) {
     val c = LocalTewwColors.current
     val hasNewRelease = releasesState.releases.any { it.isNewerThanInstalled }
@@ -194,6 +203,22 @@ fun ProfileScreen(
             GlassThemePickerSection(
                 selectedTheme = preferences.glassTheme,
                 onSelectTheme = onSelectGlassTheme
+            )
+        }
+
+        // Optical Liquid Glass (Backdrop Blur, Opacity, Performance Mode, Headset Auto-Play, Floating Lyrics)
+        item(key = "profile_optical_glass_settings") {
+            OpticalGlassAndBehaviorSettingsCard(
+                backdropBlurDp = preferences.backdropBlurDp,
+                glassOpacity = preferences.glassOpacity,
+                performanceModeEnabled = preferences.performanceModeEnabled,
+                autoPlayOnHeadsetConnect = preferences.autoPlayOnHeadsetConnect,
+                floatingMiniLyricsEnabled = preferences.floatingMiniLyricsEnabled,
+                onChangeBackdropBlurDp = onChangeBackdropBlurDp,
+                onChangeGlassOpacity = onChangeGlassOpacity,
+                onTogglePerformanceMode = onTogglePerformanceMode,
+                onToggleAutoPlayOnHeadsetConnect = onToggleAutoPlayOnHeadsetConnect,
+                onToggleFloatingMiniLyrics = onToggleFloatingMiniLyrics
             )
         }
 
@@ -514,11 +539,44 @@ fun ProfileScreen(
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 ProfileSimpleRow(
-                    title = "Add Home Screen Mini Player Widget",
-                    subtitle = "Pin the glass 4×1 / 4×2 playback widget to your launcher",
+                    title = "Home Screen Glass Widgets (5 Sizes)",
+                    subtitle = "Tap any layout below to pin it to your Android launcher",
                     onClick = onPinMiniPlayerWidget,
                     tag = "settings_pin_widget_row"
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val widgetOptions = listOf(
+                        "mini_2x2" to "2×2 Mini",
+                        "compact_4x1" to "4×1 Compact",
+                        "player_4x2" to "4×2 Music",
+                        "lyrics_4x2" to "4×2 Lyrics",
+                        "large_4x4" to "4×4 Large"
+                    )
+                    widgetOptions.forEach { (id, label) ->
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.softTint)
+                                .border(1.dp, c.accent.copy(alpha = 0.45f), CircleShape)
+                                .clickable { onPinWidgetVariant(id) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("pin_widget_$id"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.accent
+                            )
+                        }
+                    }
+                }
             }
         }
 

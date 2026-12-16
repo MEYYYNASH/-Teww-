@@ -744,6 +744,42 @@ fun ListeningWrappedDashboardSheet(
                     }
                 }
 
+                // Monthly Listening Recaps
+                if (summary.monthlyRecaps.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("MONTHLY RECAPS", style = MaterialTheme.typography.labelSmall, color = c.accent)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(summary.monthlyRecaps, key = { it.monthKey }) { recap ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(126.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(c.bg.copy(alpha = 0.65f))
+                                        .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = recap.monthLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = c.accent
+                                    )
+                                    Text(
+                                        text = "${recap.totalSeconds / 60L} min",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = c.text
+                                    )
+                                    Text(
+                                        text = "${recap.activeDays} active days",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = c.muted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Audio Format breakdown
                 if (summary.formatBreakdown.isNotEmpty()) {
                     Row(
@@ -830,7 +866,9 @@ private fun WrappedMetricTile(
 fun DuplicateCleanerSheet(
     groups: List<DuplicateGroup>,
     onDeleteDuplicates: (List<SongEntity>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    missingFiles: List<SongEntity> = emptyList(),
+    onRemoveMissingFiles: (List<SongEntity>) -> Unit = {}
 ) {
     val c = LocalTewwColors.current
     BackHandler(onBack = onDismiss)
@@ -904,13 +942,17 @@ fun DuplicateCleanerSheet(
                         )
                         Column {
                             Text(
-                                text = "Duplicate Track Cleaner",
+                                text = "Library Hygiene Cleaner",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = c.text
                             )
                             Text(
-                                text = if (groups.isEmpty()) "Your library has zero duplicate tracks!"
-                                else "${groups.size} groups · Save ${formatBytesReadable(reclaimBytes)}",
+                                text = when {
+                                    groups.isEmpty() && missingFiles.isEmpty() ->
+                                        "Zero duplicates or broken files found!"
+                                    else ->
+                                        "${groups.size} dup groups · ${missingFiles.size} missing · Save ${formatBytesReadable(reclaimBytes)}"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = c.muted
                             )
@@ -927,9 +969,52 @@ fun DuplicateCleanerSheet(
                     }
                 }
 
+                if (missingFiles.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(c.coral.copy(alpha = 0.14f))
+                            .border(1.dp, c.coral.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${missingFiles.size} missing audio ${if (missingFiles.size == 1) "file" else "files"}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = c.text
+                            )
+                            Text(
+                                text = "Entries whose source file was moved or deleted from storage",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.muted
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.coral)
+                                .clickable {
+                                    onRemoveMissingFiles(missingFiles)
+                                    if (groups.isEmpty()) onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("clean_missing_files_button")
+                        ) {
+                            Text(
+                                text = "Prune",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
                 if (groups.isEmpty()) {
                     EditorialPrimaryButton(
-                        text = "All Clean!",
+                        text = if (missingFiles.isEmpty()) "All Clean!" else "Done",
                         onClick = onDismiss,
                         modifier = Modifier.fillMaxWidth()
                     )
