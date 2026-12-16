@@ -90,7 +90,6 @@ fun ProfileScreen(
     onToggleExportToMusicFolder: (Boolean) -> Unit,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
     onReplaySplash: () -> Unit,
-    onReplayWelcome: () -> Unit = {},
     onOpenLicenses: () -> Unit,
     onRequestClearLibrary: () -> Unit,
     wrappedSummary: ListeningWrappedSummary = ListeningWrappedSummary(),
@@ -625,17 +624,6 @@ fun ProfileScreen(
                     subtitle = "Replay the TEWW wave animation",
                     onClick = onReplaySplash,
                     tag = "settings_replay_splash_row"
-                )
-                HorizontalDivider(
-                    color = c.border,
-                    thickness = 1.dp,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                ProfileSimpleRow(
-                    title = "Preview welcome tour (8.5s)",
-                    subtitle = "Replay the new-user Optical Liquid Glass welcome experience",
-                    onClick = onReplayWelcome,
-                    tag = "settings_replay_welcome_row"
                 )
                 HorizontalDivider(
                     color = c.border,

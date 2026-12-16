@@ -126,7 +126,7 @@ fun TewwBottomDockScrim(
     modifier: Modifier = Modifier
 ) {
     val c = LocalTewwColors.current
-    val scrimHeight = if (hasMiniPlayer) 208.dp else 132.dp
+    val scrimHeight = if (hasMiniPlayer) 224.dp else 144.dp
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -134,9 +134,10 @@ fun TewwBottomDockScrim(
             .background(
                 Brush.verticalGradient(
                     0.0f to Color.Transparent,
-                    0.35f to c.bg.copy(alpha = if (c.isDark) 0.56f else 0.64f),
-                    0.72f to c.bg.copy(alpha = if (c.isDark) 0.88f else 0.92f),
-                    1.0f to c.bg.copy(alpha = if (c.isDark) 0.96f else 0.98f)
+                    0.26f to c.bg.copy(alpha = if (c.isDark) 0.52f else 0.62f),
+                    0.54f to c.bg.copy(alpha = if (c.isDark) 0.86f else 0.92f),
+                    0.80f to c.bg.copy(alpha = if (c.isDark) 0.96f else 0.98f),
+                    1.0f to c.bg.copy(alpha = if (c.isDark) 0.99f else 1.0f)
                 )
             )
     )
@@ -182,7 +183,9 @@ fun FloatingPillNavBar(
 
     val dockBaseAlpha = optical.controlSurfaceAlpha(c.isDark, strong = true)
     val dockFillTop = c.cardOpaque.copy(alpha = dockBaseAlpha)
-    val dockFillBottom = c.cardOpaque.copy(alpha = (dockBaseAlpha - 0.06f).coerceIn(0.32f, 0.96f))
+    val dockFillBottom = c.cardOpaque.copy(
+        alpha = (dockBaseAlpha - 0.03f).coerceIn(if (c.isDark) 0.64f else 0.78f, 0.98f)
+    )
     val specularAlpha = optical.specularRimAlpha
     val dockBorderBrush = Brush.verticalGradient(
         colors = listOf(
@@ -789,7 +792,9 @@ fun FloatingMiniPlayer(
                     Brush.horizontalGradient(
                         colors = listOf(
                             c.cardOpaque.copy(alpha = miniGlassAlpha),
-                            c.cardOpaque.copy(alpha = (miniGlassAlpha - 0.05f).coerceIn(0.32f, 0.96f))
+                            c.cardOpaque.copy(
+                                alpha = (miniGlassAlpha - 0.03f).coerceIn(if (c.isDark) 0.64f else 0.78f, 0.98f)
+                            )
                         )
                     )
                 )
@@ -806,7 +811,7 @@ fun FloatingMiniPlayer(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(if (c.isDark) 0.26f else 0.18f)
+                        .alpha(if (c.isDark) 0.24f else 0.16f)
                         .tewwOpticalBlur(radiusDp = miniBlurDp)
                 )
             }
@@ -817,8 +822,8 @@ fun FloatingMiniPlayer(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                c.cardOpaque.copy(alpha = (miniGlassAlpha * 0.92f).coerceIn(0.28f, 0.95f)),
-                                c.cardOpaque.copy(alpha = (miniGlassAlpha * 0.84f).coerceIn(0.24f, 0.92f))
+                                c.cardOpaque.copy(alpha = (miniGlassAlpha * 0.94f).coerceIn(if (c.isDark) 0.60f else 0.76f, 0.97f)),
+                                c.cardOpaque.copy(alpha = (miniGlassAlpha * 0.88f).coerceIn(if (c.isDark) 0.56f else 0.72f, 0.95f))
                             )
                         )
                     )

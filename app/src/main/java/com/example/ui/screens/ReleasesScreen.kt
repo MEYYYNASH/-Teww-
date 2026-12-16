@@ -321,7 +321,7 @@ fun ReleasesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatusPill(label = "v${BuildConfig.VERSION_NAME}", bgColor = c.accent, textColor = c.onAccent)
-                    StatusPill(label = "Welcome + Optical Glass", bgColor = c.softTint, textColor = c.accent)
+                    StatusPill(label = "Fast Launch + Frosted Dock", bgColor = c.softTint, textColor = c.accent)
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -331,10 +331,10 @@ fun ReleasesScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• First-User Welcome Showcase (8.5s): 3-chapter Optical Liquid Glass welcome tour on first launch with animated wave emblem, studio audio visualizer, Khmer lyric showcase, quick theme switcher (Midnight, AMOLED, Light), countdown Skip & Profile replay\n" +
-                        "• Optical Liquid Glass Playback Controls: live Blur Radius (0–40dp) & Glass Opacity (35–98%) sliders inside Now Playing with Crystal/Liquid/Deep Frost presets, refracted mini-player, and 120Hz Performance Mode\n" +
-                        "• Lyrics Tags & Dedicated Lyrics Tab: every song with synced .lrc or plain lyrics displays a clear LRC/LYRICS pill badge across Library & Up Next, plus a dedicated Lyrics tab for instant filtering\n" +
-                        "• Mood Sound Lab Presets & Pro Audio Engine: 1-tap Slowed + Reverb, Super Slowed, Nightcore, and Vocal Study modes alongside 5/10-band EQ, 1080p MP4 Share Studio, and 5 Theme-Synced Widgets",
+                    text = "• Faster 1.75s Cold Launch & Inline Quick-Start: cut launch delay in half while keeping the animated TEWW wave reveal crisp, plus an inline Midnight / AMOLED / Crisp Light appearance switcher right inside empty Home\n" +
+                        "• High-Contrast Frosted Dock Scrim & WCAG Glass Floor: deeper bottom fade scrim and tuned light/dark glass opacity floors prevent scrolled track titles from bleeding through the Floating Mini-Player and Pill Nav Bar\n" +
+                        "• Optical Liquid Glass Controls & Lyrics Tags: live Blur Radius & Glass Opacity sliders inside Now Playing, 120Hz Performance Mode, LRC/LYRICS track badges + Lyrics Library tab, and Mood Sound Lab presets\n" +
+                        "• Full TEWW Suite: Adaptive 5/10-Band EQ with Per-Device Profiles, A–B Loop, 8s Sleep Fade, YouTube/Link Import, Khmer Lyric Translation, 1080p MP4 Share Studio, and 5 Theme-Synced Widgets",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted
                 )

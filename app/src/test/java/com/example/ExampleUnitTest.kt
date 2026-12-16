@@ -31,7 +31,7 @@ import com.example.playback.SpectrumFftMath
 import com.example.playback.TewwAudioEffectsEngine
 import com.example.ui.LibrarySubTab
 import com.example.ui.components.MoodSoundPreset
-import com.example.ui.screens.TewwWelcomeTimeline
+import com.example.ui.screens.SPLASH_AUTO_FINISH_MS
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
@@ -666,22 +666,17 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun welcomeTimelineStaysWithinSevenToTenSecondsAndTracksChapters() {
-        val total = TewwWelcomeTimeline.DEFAULT_DURATION_MS
-        assertTrue(total in 7_000L..10_000L)
-        assertEquals(0, TewwWelcomeTimeline.chapterIndexAt(0L, total))
-        assertEquals(1, TewwWelcomeTimeline.chapterIndexAt(3_200L, total))
-        assertEquals(2, TewwWelcomeTimeline.chapterIndexAt(6_400L, total))
-        assertEquals(2, TewwWelcomeTimeline.chapterIndexAt(total, total))
+    fun v2100LaunchSpeedAndOpticalContrastFloorsMeetTargets() {
+        assertTrue(SPLASH_AUTO_FINISH_MS in 1_000L..2_000L)
 
-        assertEquals(9, TewwWelcomeTimeline.remainingSecondsAt(0L, total))
-        assertEquals(6, TewwWelcomeTimeline.remainingSecondsAt(3_000L, total))
-        assertEquals(1, TewwWelcomeTimeline.remainingSecondsAt(total, total))
-
-        assertEquals(0f, TewwWelcomeTimeline.chapterProgressAt(0L, 1, total), 0.01f)
-        assertEquals(1f, TewwWelcomeTimeline.chapterProgressAt(total, 2, total), 0.01f)
+        // Even at lowest opacity setting (0.35f), strong docks maintain high legibility on light & dark themes
+        val lowLightStrong = OpticalGlassConfig(glassOpacity = 0.35f).controlSurfaceAlpha(isDark = false, strong = true)
+        val lowDarkStrong = OpticalGlassConfig(glassOpacity = 0.35f).controlSurfaceAlpha(isDark = true, strong = true)
+        assertTrue(lowLightStrong >= 0.80f)
+        assertTrue(lowDarkStrong >= 0.66f)
+        assertTrue(lowLightStrong < OpticalGlassConfig(glassOpacity = 0.95f).controlSurfaceAlpha(isDark = false, strong = true))
 
         assertTrue(GitHubUpdateChecker.isNewerVersion("2.10.0", "2.9.0"))
-        assertTrue(GitHubUpdateChecker.isSameVersion("v2.10.0", "2.10.0"))
+        assertFalse(GitHubUpdateChecker.isNewerVersion("2.10.0", "2.10.0"))
     }
 }

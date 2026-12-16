@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,7 +59,9 @@ import com.example.ui.components.PlusIcon
 import com.example.ui.components.TagReleaseIcon
 import com.example.ui.components.VinylCroppedIllustration
 import com.example.ui.components.WrappedStatsSnapshotCard
+import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.LocalTewwColors
+import com.example.ui.theme.paletteForTheme
 import com.example.ui.theme.tewwGlassSurface
 import java.util.Calendar
 
@@ -88,7 +91,9 @@ fun HomeScreen(
     wrappedSummary: ListeningWrappedSummary = ListeningWrappedSummary(),
     onOpenWrapped: () -> Unit = {},
     onPlayDailyMix: (DailyMix) -> Unit = {},
-    onPreviewDailyMix: (DailyMix) -> Unit = {}
+    onPreviewDailyMix: (DailyMix) -> Unit = {},
+    selectedGlassTheme: GlassThemeId = GlassThemeId.MIDNIGHT,
+    onSelectGlassTheme: (GlassThemeId) -> Unit = {}
 ) {
     val c = LocalTewwColors.current
     val greeting = remember { timeGreeting() }
@@ -229,6 +234,82 @@ fun HomeScreen(
                             onClick = onScanFolderClick,
                             modifier = Modifier.testTag("home_scan_folder_button")
                         )
+                    }
+                }
+            }
+
+            item(key = "home_quick_start_theme_card") {
+                val quickThemes = listOf(
+                    GlassThemeId.MIDNIGHT to "Midnight",
+                    GlassThemeId.AMOLED to "AMOLED",
+                    GlassThemeId.ARCTIC to "Crisp Light"
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tewwGlassSurface(colors = c, shape = RoundedCornerShape(24.dp))
+                        .padding(horizontal = 18.dp, vertical = 16.dp)
+                        .testTag("home_quick_start_theme_card")
+                ) {
+                    Text(
+                        text = "STUDIO APPEARANCE",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = c.accent
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Pick your glass backdrop while adding tracks",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.muted
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        quickThemes.forEach { (themeId, label) ->
+                            val isSelected = selectedGlassTheme == themeId
+                            val swatch = paletteForTheme(themeId)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isSelected) c.softTint else c.segmentedBg)
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) c.accent else c.border,
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .clickable { onSelectGlassTheme(themeId) }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                                    .semantics {
+                                        role = Role.RadioButton
+                                        contentDescription = "$label theme"
+                                    }
+                                    .testTag("home_theme_pill_${themeId.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch.bg)
+                                        .border(2.dp, swatch.accent, CircleShape)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (isSelected) c.accent else c.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }

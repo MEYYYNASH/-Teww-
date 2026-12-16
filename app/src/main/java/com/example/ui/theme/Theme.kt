@@ -79,19 +79,19 @@ data class OpticalGlassConfig(
     fun controlSurfaceAlpha(isDark: Boolean, strong: Boolean = false): Float {
         val op = glassOpacity.coerceIn(0.35f, 0.98f)
         val floor = when {
-            strong && isDark -> 0.42f
-            strong -> 0.50f
-            isDark -> 0.28f
-            else -> 0.36f
+            strong && isDark -> 0.68f
+            strong -> 0.82f
+            isDark -> 0.44f
+            else -> 0.60f
         }
         val ceil = when {
-            strong && isDark -> 0.96f
+            strong && isDark -> 0.97f
             strong -> 0.98f
-            isDark -> 0.88f
-            else -> 0.94f
+            isDark -> 0.92f
+            else -> 0.95f
         }
         val t = ((op - 0.35f) / 0.63f).coerceIn(0f, 1f)
-        return (floor + (ceil - floor) * t).coerceIn(0.24f, 0.98f)
+        return (floor + (ceil - floor) * t).coerceIn(0.40f, 0.98f)
     }
 }
 
@@ -350,17 +350,18 @@ fun Modifier.tewwGlassSurface(
 
     val opacityScale = optical.glassOpacity.coerceIn(0.35f, 0.98f)
     val baseTopAlpha = if (strong) {
-        if (colors.isDark) 0.86f else 0.92f
+        if (colors.isDark) 0.90f else 0.95f
     } else {
-        if (colors.isDark) 0.68f else 0.78f
+        if (colors.isDark) 0.74f else 0.84f
     }
     val baseBottomAlpha = if (strong) {
-        if (colors.isDark) 0.74f else 0.80f
+        if (colors.isDark) 0.78f else 0.86f
     } else {
-        if (colors.isDark) 0.52f else 0.64f
+        if (colors.isDark) 0.58f else 0.72f
     }
-    val topAlpha = (baseTopAlpha * (0.45f + 0.55f * opacityScale)).coerceIn(0.28f, 0.96f)
-    val bottomAlpha = (baseBottomAlpha * (0.45f + 0.55f * opacityScale)).coerceIn(0.24f, 0.92f)
+    val factor = 0.58f + 0.42f * opacityScale
+    val topAlpha = (baseTopAlpha * factor).coerceIn(if (colors.isDark) 0.48f else 0.66f, 0.98f)
+    val bottomAlpha = (baseBottomAlpha * factor).coerceIn(if (colors.isDark) 0.40f else 0.56f, 0.95f)
 
     val tintAlpha = when {
         accented && colors.isDark -> 0.18f

@@ -110,7 +110,6 @@ import com.example.ui.screens.ReleasesScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SelfHostedScreen
 import com.example.ui.screens.TewwSplashScreen
-import com.example.ui.screens.TewwWelcomeScreen
 import com.example.ui.screens.YouTubeScreen
 import com.example.ui.theme.DynamicGlassAccent
 import com.example.ui.theme.LocalDynamicGlassAccent
@@ -149,7 +148,6 @@ fun TewwApp(
     val view = LocalView.current
 
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
-    val preferencesReady by viewModel.preferencesReady.collectAsStateWithLifecycle()
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
@@ -210,19 +208,6 @@ fun TewwApp(
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showLaunchSplash by remember { mutableStateOf(true) }
     var showReplaySplash by remember { mutableStateOf(false) }
-    var showFirstWelcome by remember { mutableStateOf(false) }
-    var showReplayWelcome by remember { mutableStateOf(false) }
-    var welcomeLaunchEvaluated by remember { mutableStateOf(false) }
-
-    LaunchedEffect(preferencesReady) {
-        if (preferencesReady && !welcomeLaunchEvaluated) {
-            welcomeLaunchEvaluated = true
-            if (!preferences.hasCompletedWelcome) {
-                showFirstWelcome = true
-                showLaunchSplash = false
-            }
-        }
-    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var canInstallUnknownApps by remember {
@@ -334,10 +319,7 @@ fun TewwApp(
         }
     }
 
-    val welcomeVisible = showFirstWelcome || showReplayWelcome
-    val splashVisible = (preferencesReady && showLaunchSplash && !welcomeVisible) || showReplaySplash
-    val startupHoldVisible = !preferencesReady
-    val overlayVisible = welcomeVisible || splashVisible || startupHoldVisible
+    val splashVisible = showLaunchSplash || showReplaySplash
 
     SideEffect {
         val window = (view.context as? Activity)?.window
@@ -346,7 +328,7 @@ fun TewwApp(
                 window.isNavigationBarContrastEnforced = false
             }
             val controller = WindowCompat.getInsetsController(window, view)
-            val useLightBars = !overlayVisible && !preferences.darkMode
+            val useLightBars = !splashVisible && !preferences.darkMode
             controller.isAppearanceLightStatusBars = useLightBars
             controller.isAppearanceLightNavigationBars = useLightBars
         }
@@ -410,7 +392,7 @@ fun TewwApp(
         val c = LocalTewwColors.current
         val hasMiniPlayer = activeSong != null
         val navExtraOffset = if (preferences.navDensity == NavDensity.COMPACT) 8.dp else 0.dp
-        val bottomContentPadding = (if (hasMiniPlayer) 188.dp else 112.dp) - navExtraOffset
+        val bottomContentPadding = (if (hasMiniPlayer) 196.dp else 120.dp) - navExtraOffset
 
         CompositionLocalProvider(
             LocalDynamicGlassAccent provides DynamicGlassAccent(
@@ -612,7 +594,9 @@ fun TewwApp(
                                     ensureNotificationPermissionIfNeeded()
                                     viewModel.playDailyMix(mix)
                                 },
-                                onPreviewDailyMix = { mix -> previewingMix = mix }
+                                onPreviewDailyMix = { mix -> previewingMix = mix },
+                                selectedGlassTheme = preferences.glassTheme,
+                                onSelectGlassTheme = viewModel::setGlassTheme
                             )
 
                             tab == TewwTab.DISCOVER -> {
@@ -796,7 +780,6 @@ fun TewwApp(
                                 onToggleExportToMusicFolder = viewModel::setExportToMusicFolder,
                                 onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,
                                 onReplaySplash = { showReplaySplash = true },
-                                onReplayWelcome = { showReplayWelcome = true },
                                 onOpenLicenses = { showLicensesDialog = true },
                                 onRequestClearLibrary = { showClearLibraryDialog = true },
                                 wrappedSummary = wrappedSummary,
@@ -903,7 +886,7 @@ fun TewwApp(
             }
 
             // Floating Mini-Lyrics PiP Pill Overlay while browsing outside Now Playing
-            if (preferences.floatingMiniLyricsEnabled && !isNowPlayingOpen && activeSong != null && !overlayVisible) {
+            if (preferences.floatingMiniLyricsEnabled && !isNowPlayingOpen && activeSong != null && !splashVisible) {
                 val songKey = TewwViewModel.songLyricsKey(activeSong)
                 val rawLyrics = lyricsFetchState.liveLyricsBySongKey[songKey]?.takeIf { it.isNotBlank() }
                     ?: activeSong.lyricsText?.takeIf { it.isNotBlank() }
@@ -1173,38 +1156,7 @@ fun TewwApp(
                 )
             }
 
-            // First-paint curtain while DataStore resolves first launch vs returning user
-            if (startupHoldVisible) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFF100E18))
-                )
-            }
-
-            // First-Launch / New-User 8.5s Liquid Glass Welcome Screen
-            AnimatedVisibility(
-                visible = welcomeVisible,
-                enter = fadeIn(tween(240)),
-                exit = fadeOut(tween(420))
-            ) {
-                TewwWelcomeScreen(
-                    selectedTheme = preferences.glassTheme,
-                    reducedMotion = preferences.reducedMotion,
-                    isReplayPreview = showReplayWelcome,
-                    onSelectTheme = viewModel::setGlassTheme,
-                    onFinish = {
-                        if (showFirstWelcome) {
-                            viewModel.completeWelcome()
-                        }
-                        showFirstWelcome = false
-                        showReplayWelcome = false
-                        showLaunchSplash = false
-                    }
-                )
-            }
-
-            // Animated Splash Screen on returning cold launch or Profile Replay preview
+            // Animated Splash Screen on cold launch or Profile Replay preview
             AnimatedVisibility(
                 visible = splashVisible,
                 enter = fadeIn(tween(180)),

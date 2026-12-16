@@ -78,6 +78,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
 
+const val SPLASH_AUTO_FINISH_MS = 1_750L
+
 private val ExpoOutEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 private val CubicInOutEasing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 private val EaseOutEasing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
@@ -323,7 +325,7 @@ private fun DrawScope.drawTewwLogoTile(
 }
 
 /**
- * Full-screen animated splash screen for TEWW Music following the exact 3.3s timeline,
+ * Full-screen animated splash screen for TEWW Music with a crisp 1.75s cold-launch timeline,
  * compositor-friendly transform/opacity motion, continuous ambient wave motion,
  * and automatic reduced-motion handling.
  */
@@ -359,18 +361,18 @@ fun TewwSplashScreen(
     var glowBreathingActive by remember(replayNonce) { mutableStateOf(false) }
     var continuousWaveActive by remember(replayNonce) { mutableStateOf(false) }
 
-    // Loading bar scaleX (0.3s to 3.3s, 3000ms ease-in-out) using animateFloatAsState
+    // Loading bar scaleX (0.15s to 1.60s, 1450ms ease-in-out) using animateFloatAsState
     val loaderScaleX by animateFloatAsState(
         targetValue = if (loaderStarted) 1f else 0f,
         animationSpec = if (reducedMotion) {
             tween(1)
         } else {
-            tween(durationMillis = 3000, easing = CubicInOutEasing)
+            tween(durationMillis = 1450, easing = CubicInOutEasing)
         },
         label = "splashLoaderBar"
     )
 
-    // Infinite breathing glow (scale 1.0 -> 1.12 over 4s, looping after 1.2s fade-in)
+    // Infinite breathing glow (scale 1.0 -> 1.12 over 4s, looping after fade-in)
     val infinite = rememberInfiniteTransition(label = "splashInfinite")
     val glowBreathScale by infinite.animateFloat(
         initialValue = 1f,
@@ -386,73 +388,73 @@ fun TewwSplashScreen(
         if (reducedMotion) {
             loaderStarted = true
             if (autoFinish) {
-                delay(1100L)
+                delay(900L)
                 onFinished()
             }
             return@LaunchedEffect
         }
 
-        // 0.0s: Soft radial blue glow fades in over 1.2s, then breathes
+        // 0.0s: Soft radial blue glow fades in over 0.6s, then breathes
         launch {
-            glowAlpha.animateTo(1f, tween(1200, easing = EaseOutEasing))
+            glowAlpha.animateTo(1f, tween(600, easing = EaseOutEasing))
             glowBreathingActive = true
         }
 
-        // 0.1s: Icon tile rises from 14dp below at 0.85 scale -> 1.0 over 1.1s, expo-out
+        // 0.05s: Icon tile rises from 14dp below at 0.85 scale -> 1.0 over 0.55s, expo-out
         launch {
-            delay(100L)
-            tileProgress.animateTo(1f, tween(1100, easing = ExpoOutEasing))
+            delay(50L)
+            tileProgress.animateTo(1f, tween(550, easing = ExpoOutEasing))
         }
 
-        // 0.3s -> 3.3s: Bottom loading bar fills
+        // 0.15s -> 1.60s: Bottom loading bar fills smoothly
         launch {
-            delay(300L)
+            delay(150L)
             loaderStarted = true
         }
 
-        // 0.35s -> 1.65s: Wave draws left to right (1.3s ease-in-out cubic), then starts continuous loop
+        // 0.15s -> 0.85s: Wave draws left to right (0.7s ease-in-out cubic), then starts continuous loop
         launch {
-            delay(350L)
-            waveDraw.animateTo(1f, tween(1300, easing = CubicInOutEasing))
+            delay(150L)
+            waveDraw.animateTo(1f, tween(700, easing = CubicInOutEasing))
             continuousWaveActive = true
         }
 
-        // 1.35s onward: T, E, W, W slide up with 80ms stagger, 1.0s expo-out, NO fade
+        // 0.62s onward: T, E, W, W slide up with 45ms stagger, 0.52s expo-out
         val letterAnims = listOf(letter0, letter1, letter2, letter3)
         letterAnims.forEachIndexed { idx, anim ->
             launch {
-                delay(1350L + idx * 80L)
-                anim.animateTo(1f, tween(1000, easing = ExpoOutEasing))
+                delay(620L + idx * 45L)
+                anim.animateTo(1f, tween(520, easing = ExpoOutEasing))
             }
         }
 
-        // 1.45s: Single thin ring ripples out behind logo (scale 0.8 -> 2.6, alpha 0.7 -> 0, 1.6s)
+        // 0.72s: Single thin ring ripples out behind logo
         launch {
-            delay(1450L)
-            ringProgress.animateTo(1f, tween(1600, easing = ExpoOutEasing))
+            delay(720L)
+            ringProgress.animateTo(1f, tween(900, easing = ExpoOutEasing))
         }
 
-        // 1.50s: Playhead dot fades & scales in at center of wave (0.5s ease-out)
+        // 0.75s: Playhead dot fades & scales in at center of wave
         launch {
-            delay(1500L)
-            dotReveal.animateTo(1f, tween(500, easing = EaseOutEasing))
+            delay(750L)
+            dotReveal.animateTo(1f, tween(320, easing = EaseOutEasing))
         }
 
-        // 1.90s: "MUSIC" fades in (0.8s) + flanking 22dp lines grow outward (0.9s expo-out)
+        // 0.92s: "MUSIC" fades in + flanking 22dp lines grow outward
         launch {
-            delay(1900L)
-            launch { musicFade.animateTo(1f, tween(800, easing = EaseOutEasing)) }
-            launch { linesGrow.animateTo(1f, tween(900, easing = ExpoOutEasing)) }
+            delay(920L)
+            launch { musicFade.animateTo(1f, tween(450, easing = EaseOutEasing)) }
+            launch { linesGrow.animateTo(1f, tween(500, easing = ExpoOutEasing)) }
         }
 
-        // 2.50s: Tagline fades in & slides up 8dp (0.9s expo-out)
+        // 1.15s: Tagline fades in & slides up 8dp
         launch {
-            delay(2500L)
-            taglineProgress.animateTo(1f, tween(900, easing = ExpoOutEasing))
+            delay(1150L)
+            taglineProgress.animateTo(1f, tween(480, easing = ExpoOutEasing))
         }
 
         if (autoFinish) {
-            delay(3650L)
+            delay(SPLASH_AUTO_FINISH_MS)
             onFinished()
         }
     }

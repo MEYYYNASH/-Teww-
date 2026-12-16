@@ -221,9 +221,6 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     val preferences: StateFlow<UserPreferences> = settingsStore.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
 
-    private val _preferencesReady = MutableStateFlow(false)
-    val preferencesReady: StateFlow<Boolean> = _preferencesReady.asStateFlow()
-
     val songs: StateFlow<List<SongEntity>> = repository.allSongs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -354,11 +351,6 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshStorageFootprint()
         loadReleases(force = false)
-
-        viewModelScope.launch {
-            settingsStore.preferencesFlow.first()
-            _preferencesReady.value = true
-        }
 
         // Cold-start playback resumption: restore last queue & exact track position cleanly (paused)
         viewModelScope.launch {
@@ -2040,10 +2032,6 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFloatingMiniLyricsEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsStore.setFloatingMiniLyricsEnabled(enabled) }
-    }
-
-    fun completeWelcome() {
-        viewModelScope.launch { settingsStore.setHasCompletedWelcome(true) }
     }
 
     fun setSmartAutoplayEnabled(enabled: Boolean) {
