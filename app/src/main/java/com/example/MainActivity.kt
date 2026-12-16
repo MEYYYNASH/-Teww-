@@ -610,6 +610,7 @@ fun TewwApp(
                                 onOpenSelfHosted = { viewModel.openProfileSubScreen(ProfileSubScreen.SELF_HOSTED) },
                                 onScanFolder = { folderPickerLauncher.launch(null) },
                                 onSelectGlassTheme = viewModel::setGlassTheme,
+                                onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
                                 onToggleGaplessPlayback = viewModel::setGaplessPlayback,
                                 onSelectCrossfadeSeconds = viewModel::setCrossfadeSeconds,
                                 onPinMiniPlayerWidget = {
@@ -706,7 +707,17 @@ fun TewwApp(
                     onToggleGapless = viewModel::setGaplessPlayback,
                     onSetSleepTimer = viewModel::setSleepTimer,
                     onUpdateEqSettings = viewModel::updateEqSettings,
-                    onFetchLyricsOnline = viewModel::fetchLyricsOnline,
+                    onFetchLyricsOnline = { song, force ->
+                        viewModel.fetchLyricsOnline(song, force = force)
+                    },
+                    onSearchLyricsOnline = { song, title, artist ->
+                        viewModel.fetchLyricsOnline(
+                            song = song,
+                            force = true,
+                            overrideTitle = title,
+                            overrideArtist = artist
+                        )
+                    },
                     onSaveSongLyrics = viewModel::saveSongLyrics,
                     onPickLrcFileForSong = { songId ->
                         lrcTargetSongId = songId

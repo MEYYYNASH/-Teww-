@@ -242,4 +242,28 @@ class ExampleUnitTest {
         assertEquals(0.08f, fadeInStart, 0.01f)
         assertEquals(1.0f, fadeInEnd, 0.01f)
     }
+
+    @Test
+    fun lyricsParserRespectsOffsetTagAndNormalizesMetadataForLookup() {
+        val lrcWithOffset = """
+            [offset:500]
+            [00:10.00] Shifted earlier by 500ms
+            [00:00.20] Clamped at zero
+        """.trimIndent()
+        val parsed = LyricsParser.parse(lrcWithOffset)
+        assertTrue(parsed.isSynced)
+        assertEquals(2, parsed.lines.size)
+        assertEquals(0L, parsed.lines[0].timeMs)
+        assertEquals("Clamped at zero", parsed.lines[0].text)
+        assertEquals(9_500L, parsed.lines[1].timeMs)
+
+        val (title, artist) = LyricsFetchService.normalizeForLyricsLookup(
+            "VannDa - Time to Rise (feat. Master Kong Nay) [Official Video]",
+            "VannDa - Topic"
+        )
+        assertEquals("Time to Rise", title)
+        assertEquals("VannDa", artist)
+        assertEquals("Daft Punk", LyricsFetchService.extractPrimaryArtist("Daft Punk, Pharrell Williams"))
+        assertEquals("The Weeknd", LyricsFetchService.extractPrimaryArtist("The Weeknd & Ariana Grande"))
+    }
 }

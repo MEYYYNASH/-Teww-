@@ -63,10 +63,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.example.data.EqSettings
+import com.example.data.LyricsParser
 import com.example.data.local.SongEntity
 import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.ui.LyricsFetchUiState
+import com.example.ui.TewwViewModel
 import com.example.ui.components.ChevronDownIcon
 import com.example.ui.components.CoverArtThumb
 import com.example.ui.components.EditIcon
@@ -74,6 +76,7 @@ import com.example.ui.components.EqualizerBottomSheet
 import com.example.ui.components.EqualizerIcon
 import com.example.ui.components.HeartIcon
 import com.example.ui.components.LyricsEditorDialog
+import com.example.ui.components.LyricsWebSearchDialog
 import com.example.ui.components.PauseIcon
 import com.example.ui.components.PlayIcon
 import com.example.ui.components.PlaybackSpeedAndCrossfadeSheet
@@ -126,6 +129,7 @@ fun NowPlayingSheet(
     onSetSleepTimer: (Int) -> Unit,
     onUpdateEqSettings: (EqSettings) -> Unit,
     onFetchLyricsOnline: (SongEntity, Boolean) -> Unit,
+    onSearchLyricsOnline: (SongEntity, String, String) -> Unit,
     onSaveSongLyrics: (Long, String) -> Unit,
     onPickLrcFileForSong: (Long) -> Unit
 ) {
@@ -139,12 +143,33 @@ fun NowPlayingSheet(
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showLyricsView by remember(song.id) { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
+    var showLyricsSearchDialog by remember { mutableStateOf(false) }
 
-    val songLyricsKey = "${song.id}_${song.title}_${song.artist}"
-    val effectiveLyrics = song.lyricsText?.takeIf { it.isNotBlank() }
-        ?: lyricsFetchState.liveLyricsBySongKey[songLyricsKey]
+    val songLyricsKey = TewwViewModel.songLyricsKey(song)
+    val effectiveLyrics = lyricsFetchState.liveLyricsBySongKey[songLyricsKey]
+        ?.takeIf { it.isNotBlank() }
+        ?: song.lyricsText?.takeIf { it.isNotBlank() }
+    val isFetchingLyrics = lyricsFetchState.isFetchingFor(songLyricsKey)
+    val lyricsStatusMessage = lyricsFetchState.statusFor(songLyricsKey)
+    val lyricsSourceLabel = lyricsFetchState.sourceFor(songLyricsKey)
+    val parsedLyricsPreview = remember(effectiveLyrics) { LyricsParser.parse(effectiveLyrics) }
+    val activeLyricIndex = remember(parsedLyricsPreview, playbackState.positionMs) {
+        if (parsedLyricsPreview.isSynced) {
+            LyricsParser.findActiveLineIndex(parsedLyricsPreview.lines, playbackState.positionMs)
+        } else -1
+    }
+    val liveTickerText = remember(parsedLyricsPreview, activeLyricIndex, isFetchingLyrics) {
+        when {
+            parsedLyricsPreview.isSynced && activeLyricIndex >= 0 ->
+                parsedLyricsPreview.lines.getOrNull(activeLyricIndex)?.text
+            parsedLyricsPreview.isSynced && parsedLyricsPreview.lines.isNotEmpty() ->
+                parsedLyricsPreview.lines.first().text
+            isFetchingLyrics -> "Auto-fetching synced lyrics..."
+            else -> null
+        }
+    }
 
-    // Auto-fetch synced lyrics from LRCLIB the first time the user opens Lyrics for a track without lyrics
+    // Ensure lyrics also fetch if the user opens Lyrics view when auto-fetch setting was off
     LaunchedEffect(showLyricsView, songLyricsKey, effectiveLyrics) {
         if (showLyricsView && effectiveLyrics.isNullOrBlank()) {
             onFetchLyricsOnline(song, false)
@@ -153,6 +178,7 @@ fun NowPlayingSheet(
 
     BackHandler(onBack = {
         when {
+            showLyricsSearchDialog -> showLyricsSearchDialog = false
             showLyricsEditor -> showLyricsEditor = false
             showSpeedSheet -> showSpeedSheet = false
             showEqSheet -> showEqSheet = false
@@ -335,9 +361,11 @@ fun NowPlayingSheet(
                             positionMs = playbackState.positionMs,
                             accentColor = glowPalette.primaryGlow,
                             canSaveForSong = song.id > 0L,
-                            isFetchingLyrics = lyricsFetchState.isFetching,
-                            lyricsStatusMessage = lyricsFetchState.statusMessage,
+                            isFetchingLyrics = isFetchingLyrics,
+                            lyricsStatusMessage = lyricsStatusMessage,
+                            lyricsSourceLabel = lyricsSourceLabel,
                             onAutoFetchLyrics = { onFetchLyricsOnline(song, true) },
+                            onOpenWebSearch = { showLyricsSearchDialog = true },
                             onSeekTo = onSeekTo,
                             onPickLrcFile = { onPickLrcFileForSong(song.id) },
                             onOpenEditor = { showLyricsEditor = true }
@@ -354,7 +382,43 @@ fun NowPlayingSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            if (!showLyricsView && liveTickerText != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tewwGlassSurface(colors = c, shape = CircleShape)
+                        .clickable { showLyricsView = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("player_live_lyric_ticker"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(glowPalette.primaryGlow.copy(alpha = 0.20f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (isFetchingLyrics) "SYNC" else "LIVE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = glowPalette.primaryGlow
+                        )
+                    }
+                    Text(
+                        text = liveTickerText,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = if (isFetchingLyrics) c.muted else c.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            } else {
+                Spacer(modifier = Modifier.height(22.dp))
+            }
 
             // Title, artist/album/year subtitle, Tag Editor button, and Heart button
             Row(
@@ -685,6 +749,18 @@ fun NowPlayingSheet(
                 showLyricsEditor = false
             },
             onDismiss = { showLyricsEditor = false }
+        )
+    }
+
+    if (showLyricsSearchDialog) {
+        LyricsWebSearchDialog(
+            initialTitle = song.title,
+            initialArtist = song.artist,
+            onSearch = { customTitle, customArtist ->
+                showLyricsSearchDialog = false
+                onSearchLyricsOnline(song, customTitle, customArtist)
+            },
+            onDismiss = { showLyricsSearchDialog = false }
         )
     }
 }

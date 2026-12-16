@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -132,10 +134,15 @@ data class SelfHostedUiState(
 )
 
 data class LyricsFetchUiState(
-    val isFetching: Boolean = false,
-    val statusMessage: String? = null,
+    val fetchingSongKey: String? = null,
+    val statusBySongKey: Map<String, String> = emptyMap(),
+    val sourceBySongKey: Map<String, String> = emptyMap(),
     val liveLyricsBySongKey: Map<String, String> = emptyMap()
-)
+) {
+    fun isFetchingFor(songKey: String): Boolean = fetchingSongKey == songKey
+    fun statusFor(songKey: String): String? = statusBySongKey[songKey]
+    fun sourceFor(songKey: String): String? = sourceBySongKey[songKey]
+}
 
 class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -257,6 +264,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
     private var sleepTimerJob: Job? = null
+    private var lyricsFetchJob: Job? = null
     private val autoFetchedLyricsKeys = mutableSetOf<String>()
 
     init {
@@ -267,6 +275,22 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
             songs.collect { updated ->
                 playerController.refreshSongMetadata(updated)
             }
+        }
+        // Automatically fetch synced online lyrics whenever the active playing track changes
+        viewModelScope.launch {
+            playbackState
+                .map { it.currentSong }
+                .distinctUntilChangedBy { song -> song?.let { songLyricsKey(it) } }
+                .collect { activeSong ->
+                    if (activeSong != null && preferences.value.autoFetchLyrics) {
+                        val key = songLyricsKey(activeSong)
+                        val existing = activeSong.lyricsText?.takeIf { it.isNotBlank() }
+                            ?: _lyricsFetchState.value.liveLyricsBySongKey[key]
+                        if (existing.isNullOrBlank()) {
+                            fetchLyricsOnline(activeSong, force = false)
+                        }
+                    }
+                }
         }
     }
 
@@ -956,52 +980,86 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveSongLyrics(songId: Long, lyrics: String) {
         if (songId <= 0L) return
+        val current = playbackState.value.currentSong
+        val currentKey = current?.takeIf { it.id == songId }?.let { songLyricsKey(it) }
         viewModelScope.launch {
             repository.updateSongLyrics(songId, lyrics)
+            if (currentKey != null) {
+                _lyricsFetchState.update { state ->
+                    if (lyrics.isBlank()) {
+                        state.copy(
+                            liveLyricsBySongKey = state.liveLyricsBySongKey - currentKey,
+                            sourceBySongKey = state.sourceBySongKey - currentKey,
+                            statusBySongKey = state.statusBySongKey - currentKey
+                        )
+                    } else {
+                        state.copy(
+                            liveLyricsBySongKey = state.liveLyricsBySongKey + (currentKey to lyrics),
+                            sourceBySongKey = state.sourceBySongKey + (currentKey to "Saved Locally")
+                        )
+                    }
+                }
+            }
             _snackbarMessage.value = if (lyrics.isBlank()) "Cleared lyrics" else "Saved synced lyrics"
         }
     }
 
-    fun fetchLyricsOnline(song: SongEntity, force: Boolean = false) {
-        val songKey = "${song.id}_${song.title}_${song.artist}"
-        if (!force && songKey in autoFetchedLyricsKeys) return
-        if (_lyricsFetchState.value.isFetching) return
+    fun fetchLyricsOnline(
+        song: SongEntity,
+        force: Boolean = false,
+        overrideTitle: String? = null,
+        overrideArtist: String? = null
+    ) {
+        val songKey = songLyricsKey(song)
+        val hasCustomQuery = !overrideTitle.isNullOrBlank() || !overrideArtist.isNullOrBlank()
+        if (!force && !hasCustomQuery && songKey in autoFetchedLyricsKeys) return
+        if (!force && !hasCustomQuery && _lyricsFetchState.value.fetchingSongKey == songKey) return
         autoFetchedLyricsKeys.add(songKey)
 
-        viewModelScope.launch {
-            _lyricsFetchState.update {
-                it.copy(isFetching = true, statusMessage = "Searching synced lyrics on LRCLIB...")
+        lyricsFetchJob?.cancel()
+        lyricsFetchJob = viewModelScope.launch {
+            val lookupTitle = overrideTitle?.trim().takeUnless { it.isNullOrBlank() } ?: song.title
+            val lookupArtist = overrideArtist?.trim().takeUnless { it.isNullOrBlank() } ?: song.artist
+            _lyricsFetchState.update { state ->
+                state.copy(
+                    fetchingSongKey = songKey,
+                    statusBySongKey = state.statusBySongKey + (
+                        songKey to "Searching synced lyrics (LRCLIB, NetEase, Lyrics.ovh)..."
+                    )
+                )
             }
             when (
                 val res = lyricsFetchService.fetchLyrics(
-                    rawTitle = song.title,
-                    rawArtist = song.artist,
-                    album = song.album,
-                    durationMs = song.durationMs
+                    rawTitle = lookupTitle,
+                    rawArtist = lookupArtist,
+                    album = if (hasCustomQuery) "" else song.album,
+                    durationMs = if (hasCustomQuery) 0L else song.durationMs
                 )
             ) {
                 is LyricsFetchResult.Found -> {
                     if (song.id > 0L) {
                         repository.updateSongLyrics(song.id, res.lyricsText)
-                    } else {
-                        _lyricsFetchState.update { state ->
-                            state.copy(
-                                liveLyricsBySongKey = state.liveLyricsBySongKey + (songKey to res.lyricsText)
-                            )
-                        }
                     }
-                    _lyricsFetchState.update {
-                        it.copy(isFetching = false, statusMessage = res.sourceLabel)
+                    _lyricsFetchState.update { state ->
+                        state.copy(
+                            fetchingSongKey = if (state.fetchingSongKey == songKey) null else state.fetchingSongKey,
+                            liveLyricsBySongKey = state.liveLyricsBySongKey + (songKey to res.lyricsText),
+                            sourceBySongKey = state.sourceBySongKey + (songKey to res.sourceLabel),
+                            statusBySongKey = state.statusBySongKey + (songKey to res.sourceLabel)
+                        )
                     }
-                    if (force) {
+                    if (force || hasCustomQuery) {
                         _snackbarMessage.value = "Loaded ${res.sourceLabel}"
                     }
                 }
                 is LyricsFetchResult.NotFound -> {
-                    _lyricsFetchState.update {
-                        it.copy(isFetching = false, statusMessage = res.reason)
+                    _lyricsFetchState.update { state ->
+                        state.copy(
+                            fetchingSongKey = if (state.fetchingSongKey == songKey) null else state.fetchingSongKey,
+                            statusBySongKey = state.statusBySongKey + (songKey to res.reason)
+                        )
                     }
-                    if (force) {
+                    if (force || hasCustomQuery) {
                         _snackbarMessage.value = res.reason
                     }
                 }
@@ -1345,6 +1403,28 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAutoFetchLyrics(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setAutoFetchLyrics(enabled)
+            _snackbarMessage.value = if (enabled) {
+                "Auto-fetch synced lyrics enabled"
+            } else {
+                "Auto-fetch synced lyrics disabled"
+            }
+            if (enabled) {
+                val activeSong = playbackState.value.currentSong
+                if (activeSong != null) {
+                    val key = songLyricsKey(activeSong)
+                    val existing = activeSong.lyricsText?.takeIf { it.isNotBlank() }
+                        ?: _lyricsFetchState.value.liveLyricsBySongKey[key]
+                    if (existing.isNullOrBlank()) {
+                        fetchLyricsOnline(activeSong, force = false)
+                    }
+                }
+            }
+        }
+    }
+
     fun setCrossfadeSeconds(seconds: Int) {
         viewModelScope.launch {
             settingsStore.setCrossfadeSeconds(seconds)
@@ -1405,6 +1485,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         sleepTimerJob?.cancel()
+        lyricsFetchJob?.cancel()
         apkUpdateDownloader.release()
         playerController.release()
         super.onCleared()
@@ -1412,5 +1493,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val SLEEP_TIMER_END_OF_TRACK = -1
+
+        fun songLyricsKey(song: SongEntity): String = "${song.id}_${song.title}_${song.artist}"
     }
 }

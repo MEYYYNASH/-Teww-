@@ -59,6 +59,7 @@ fun ProfileScreen(
     onOpenSelfHosted: () -> Unit,
     onScanFolder: () -> Unit,
     onSelectGlassTheme: (GlassThemeId) -> Unit,
+    onToggleAutoFetchLyrics: (Boolean) -> Unit,
     onToggleGaplessPlayback: (Boolean) -> Unit,
     onSelectCrossfadeSeconds: (Int) -> Unit,
     onPinMiniPlayerWidget: () -> Unit,
@@ -287,6 +288,18 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
             ) {
+                ProfileToggleRow(
+                    title = "Auto-Fetch Synced Lyrics",
+                    subtitle = "Automatically fetch timestamped lyrics from LRCLIB, NetEase & Lyrics.ovh",
+                    checked = preferences.autoFetchLyrics,
+                    onCheckedChange = onToggleAutoFetchLyrics,
+                    switchTag = "settings_auto_lyrics_switch"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
                 ProfileToggleRow(
                     title = "Gapless Playback",
                     subtitle = "Seamless track transitions with zero silence gap",

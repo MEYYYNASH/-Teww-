@@ -11,22 +11,30 @@ data class ParsedLyrics(
 )
 
 /**
- * Parses standard timestamped `.lrc` lyrics (`[mm:ss.xx]` / `[mm:ss.xxx]` / `[mm:ss]`)
- * as well as plain multi-line lyrics.
+ * Parses standard timestamped `.lrc` lyrics (`[mm:ss.xx]` / `[mm:ss.xxx]` / `[mm:ss]`),
+ * respects `[offset:+/-ms]` synchronization tags, and supports plain multi-line lyrics.
  */
 object LyricsParser {
     private val TIMESTAMP_REGEX = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]")
-    private val META_TAG_REGEX = Regex("^\\[(?:ti|ar|al|by|offset|re|ve|length):.*]$", RegexOption.IGNORE_CASE)
+    private val OFFSET_TAG_REGEX = Regex("^\\[offset:\\s*([+-]?\\d+)\\s*]$", RegexOption.IGNORE_CASE)
+    private val META_TAG_REGEX = Regex("^\\[(?:ti|ar|al|by|offset|re|ve|length|au):.*]$", RegexOption.IGNORE_CASE)
 
     fun parse(raw: String?): ParsedLyrics {
         if (raw.isNullOrBlank()) return ParsedLyrics(emptyList(), isSynced = false)
 
         val synced = mutableListOf<LyricLine>()
         val plain = mutableListOf<LyricLine>()
+        var offsetMs = 0L
 
         for (rawLine in raw.lineSequence()) {
             val trimmed = rawLine.trim()
             if (trimmed.isEmpty()) continue
+
+            val offsetMatch = OFFSET_TAG_REGEX.matchEntire(trimmed)
+            if (offsetMatch != null) {
+                offsetMs = offsetMatch.groupValues[1].toLongOrNull() ?: 0L
+                continue
+            }
             if (META_TAG_REGEX.matches(trimmed)) continue
 
             val matches = TIMESTAMP_REGEX.findAll(trimmed).toList()
@@ -43,7 +51,8 @@ object LyricsParser {
                         2 -> (fracStr.toLongOrNull() ?: 0L) * 10L
                         else -> fracStr.take(3).toLongOrNull() ?: 0L
                     }
-                    val totalMs = minutes * 60_000L + seconds * 1_000L + millis
+                    // Standard LRC offset: positive offset shifts lyrics earlier (subtract from timestamp)
+                    val totalMs = (minutes * 60_000L + seconds * 1_000L + millis - offsetMs).coerceAtLeast(0L)
                     synced.add(LyricLine(timeMs = totalMs, text = lyricText))
                 }
             } else {

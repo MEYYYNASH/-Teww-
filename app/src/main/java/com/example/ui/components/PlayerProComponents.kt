@@ -305,7 +305,9 @@ fun SyncedLyricsPanel(
     canSaveForSong: Boolean,
     isFetchingLyrics: Boolean = false,
     lyricsStatusMessage: String? = null,
+    lyricsSourceLabel: String? = null,
     onAutoFetchLyrics: () -> Unit = {},
+    onOpenWebSearch: () -> Unit = {},
     onSeekTo: (Long) -> Unit,
     onPickLrcFile: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -338,28 +340,57 @@ fun SyncedLyricsPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = when {
-                    isFetchingLyrics -> "FETCHING LYRICS..."
-                    parsed.isSynced -> "SYNCED LYRICS (.LRC)"
-                    else -> "LYRICS"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = accentColor
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        isFetchingLyrics -> "AUTO-FETCHING LYRICS..."
+                        parsed.isSynced -> "SYNCED LYRICS"
+                        parsed.lines.isNotEmpty() -> "LYRICS"
+                        else -> "ONLINE LYRICS"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    maxLines = 1
+                )
+                val badge = lyricsSourceLabel?.takeIf { it.isNotBlank() && !isFetchingLyrics }
+                if (badge != null) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(c.softTint)
                         .clickable(enabled = !isFetchingLyrics, onClick = onAutoFetchLyrics)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
                         .testTag("lyrics_auto_fetch_button")
                 ) {
                     Text(
-                        text = if (isFetchingLyrics) "Fetching..." else "Auto-Fetch",
+                        text = if (isFetchingLyrics) "Fetching..." else "Refetch",
                         style = MaterialTheme.typography.labelSmall,
                         color = accentColor
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.segmentedBg)
+                        .clickable(enabled = !isFetchingLyrics, onClick = onOpenWebSearch)
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                        .testTag("lyrics_web_search_button")
+                ) {
+                    Text(
+                        text = "Search",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.text
                     )
                 }
                 if (canSaveForSong) {
@@ -368,7 +399,7 @@ fun SyncedLyricsPanel(
                             .clip(CircleShape)
                             .background(c.segmentedBg)
                             .clickable(onClick = onPickLrcFile)
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("lyrics_pick_file_button")
                     ) {
                         Text(
@@ -382,7 +413,7 @@ fun SyncedLyricsPanel(
                             .clip(CircleShape)
                             .background(c.segmentedBg)
                             .clickable(onClick = onOpenEditor)
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("lyrics_edit_button")
                     ) {
                         Text(
@@ -407,32 +438,48 @@ fun SyncedLyricsPanel(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (isFetchingLyrics) "Searching LRCLIB..." else "No lyrics loaded yet",
+                        text = if (isFetchingLyrics) "Searching Web Lyrics..." else "No lyrics loaded yet",
                         style = MaterialTheme.typography.titleLarge,
                         color = c.text
                     )
                     Text(
                         text = lyricsStatusMessage
-                            ?: "Tap Auto-Fetch to download synced timestamped lyrics from LRCLIB automatically, or import a .lrc file.",
+                            ?: "TEWW Music auto-fetches timestamped synced lyrics from LRCLIB, NetEase, and Lyrics.ovh.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted,
                         textAlign = TextAlign.Center
                     )
                     if (!isFetchingLyrics) {
                         Spacer(modifier = Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(accentColor)
-                                .clickable(onClick = onAutoFetchLyrics)
-                                .padding(horizontal = 18.dp, vertical = 10.dp)
-                                .testTag("lyrics_empty_auto_fetch_button")
-                        ) {
-                            Text(
-                                text = "Auto-Fetch Synced Lyrics",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = c.onAccent
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accentColor)
+                                    .clickable(onClick = onAutoFetchLyrics)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("lyrics_empty_auto_fetch_button")
+                            ) {
+                                Text(
+                                    text = "Auto-Fetch",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.onAccent
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(c.segmentedBg)
+                                    .clickable(onClick = onOpenWebSearch)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("lyrics_empty_search_button")
+                            ) {
+                                Text(
+                                    text = "Custom Search",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.text
+                                )
+                            }
                         }
                     }
                 }
@@ -563,6 +610,93 @@ fun LyricsEditorDialog(
                 text = "Save Lyrics",
                 onClick = { onSave(text) },
                 modifier = Modifier.testTag("lyrics_save_button")
+            )
+        },
+        dismissButton = {
+            EditorialSecondaryButton(
+                text = "Cancel",
+                onClick = onDismiss
+            )
+        }
+    )
+}
+
+@Composable
+fun LyricsWebSearchDialog(
+    initialTitle: String,
+    initialArtist: String,
+    onSearch: (title: String, artist: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    var titleQuery by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var artistQuery by remember(initialArtist) { mutableStateOf(initialArtist) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.cardOpaque,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Column {
+                Text(
+                    text = "Search Online Lyrics",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.text
+                )
+                Text(
+                    text = "Queries LRCLIB, NetEase & Lyrics.ovh for synced .lrc",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = titleQuery,
+                    onValueChange = { titleQuery = it },
+                    label = { Text("Track Title", color = c.muted) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_search_title_input"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        cursorColor = c.accent
+                    )
+                )
+                OutlinedTextField(
+                    value = artistQuery,
+                    onValueChange = { artistQuery = it },
+                    label = { Text("Artist (optional)", color = c.muted) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_search_artist_input"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        cursorColor = c.accent
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            EditorialPrimaryButton(
+                text = "Fetch Lyrics",
+                onClick = {
+                    if (titleQuery.isNotBlank()) {
+                        onSearch(titleQuery.trim(), artistQuery.trim())
+                    }
+                },
+                modifier = Modifier.testTag("lyrics_search_submit_button")
             )
         },
         dismissButton = {

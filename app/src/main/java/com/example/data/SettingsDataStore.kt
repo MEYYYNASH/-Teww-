@@ -42,6 +42,7 @@ data class UserPreferences(
     val exportToMusicFolder: Boolean = true,
     val wifiOnlyDownloads: Boolean = false,
     val keepScreenAwakeInPlayer: Boolean = true,
+    val autoFetchLyrics: Boolean = true,
     val gaplessPlayback: Boolean = true,
     val crossfadeSeconds: Int = 0,
     val playbackPitch: Float = 1.0f,
@@ -60,6 +61,7 @@ class SettingsDataStore(private val context: Context) {
         val EXPORT_MUSIC_FOLDER = booleanPreferencesKey("export_to_music_folder")
         val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
         val KEEP_AWAKE = booleanPreferencesKey("keep_screen_awake_in_player")
+        val AUTO_FETCH_LYRICS = booleanPreferencesKey("auto_fetch_synced_lyrics")
         val GAPLESS_PLAYBACK = booleanPreferencesKey("gapless_playback_enabled")
         val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
         val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
@@ -90,6 +92,7 @@ class SettingsDataStore(private val context: Context) {
             exportToMusicFolder = prefs[Keys.EXPORT_MUSIC_FOLDER] ?: true,
             wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: false,
             keepScreenAwakeInPlayer = prefs[Keys.KEEP_AWAKE] ?: true,
+            autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
             gaplessPlayback = prefs[Keys.GAPLESS_PLAYBACK] ?: true,
             crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 0).coerceIn(0, 8),
             playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.75f, 1.25f),
@@ -132,6 +135,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setKeepScreenAwakeInPlayer(enabled: Boolean) {
         context.tewwDataStore.edit { it[Keys.KEEP_AWAKE] = enabled }
+    }
+
+    suspend fun setAutoFetchLyrics(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.AUTO_FETCH_LYRICS] = enabled }
     }
 
     suspend fun setGaplessPlayback(enabled: Boolean) {
