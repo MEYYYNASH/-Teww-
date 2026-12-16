@@ -13,6 +13,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
+import com.example.ui.theme.NavBarStyle
+import com.example.ui.theme.NavDensity
+import com.example.ui.theme.NavHighlightStyle
+import com.example.ui.theme.NavLabelMode
 import com.example.ui.theme.PlayerSkinId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -54,6 +58,10 @@ data class UserPreferences(
     val visualizerEnabled: Boolean = true,
     val beatGlowEnabled: Boolean = true,
     val smartAutoplayEnabled: Boolean = true,
+    val navBarStyle: NavBarStyle = NavBarStyle.SPLIT_PILL,
+    val navLabelMode: NavLabelMode = NavLabelMode.AUTO,
+    val navHighlightStyle: NavHighlightStyle = NavHighlightStyle.LIQUID_CIRCLE,
+    val navDensity: NavDensity = NavDensity.STANDARD,
     val darkMode: Boolean = true,
     val saveCopyToLibrary: Boolean = true,
     val exportToMusicFolder: Boolean = true,
@@ -84,6 +92,10 @@ class SettingsDataStore(private val context: Context) {
         val VISUALIZER_ENABLED = booleanPreferencesKey("live_spectrum_visualizer_v1")
         val BEAT_GLOW_ENABLED = booleanPreferencesKey("beat_reactive_glow_v1")
         val SMART_AUTOPLAY_ENABLED = booleanPreferencesKey("smart_queue_autoplay_v1")
+        val NAV_BAR_STYLE = stringPreferencesKey("nav_bar_style_v1")
+        val NAV_LABEL_MODE = stringPreferencesKey("nav_label_mode_v1")
+        val NAV_HIGHLIGHT_STYLE = stringPreferencesKey("nav_highlight_style_v1")
+        val NAV_DENSITY = stringPreferencesKey("nav_density_v1")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled_v2")
         val SAVE_COPY = booleanPreferencesKey("save_copy_to_library")
         val EXPORT_MUSIC_FOLDER = booleanPreferencesKey("export_to_music_folder")
@@ -128,6 +140,10 @@ class SettingsDataStore(private val context: Context) {
             visualizerEnabled = prefs[Keys.VISUALIZER_ENABLED] ?: true,
             beatGlowEnabled = prefs[Keys.BEAT_GLOW_ENABLED] ?: true,
             smartAutoplayEnabled = prefs[Keys.SMART_AUTOPLAY_ENABLED] ?: true,
+            navBarStyle = NavBarStyle.fromId(prefs[Keys.NAV_BAR_STYLE]),
+            navLabelMode = NavLabelMode.fromId(prefs[Keys.NAV_LABEL_MODE]),
+            navHighlightStyle = NavHighlightStyle.fromId(prefs[Keys.NAV_HIGHLIGHT_STYLE]),
+            navDensity = NavDensity.fromId(prefs[Keys.NAV_DENSITY]),
             darkMode = resolvedTheme.isDark,
             saveCopyToLibrary = prefs[Keys.SAVE_COPY] ?: true,
             exportToMusicFolder = prefs[Keys.EXPORT_MUSIC_FOLDER] ?: true,
@@ -201,6 +217,22 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setSmartAutoplayEnabled(enabled: Boolean) {
         context.tewwDataStore.edit { it[Keys.SMART_AUTOPLAY_ENABLED] = enabled }
+    }
+
+    suspend fun setNavBarStyle(style: NavBarStyle) {
+        context.tewwDataStore.edit { it[Keys.NAV_BAR_STYLE] = style.id }
+    }
+
+    suspend fun setNavLabelMode(mode: NavLabelMode) {
+        context.tewwDataStore.edit { it[Keys.NAV_LABEL_MODE] = mode.id }
+    }
+
+    suspend fun setNavHighlightStyle(style: NavHighlightStyle) {
+        context.tewwDataStore.edit { it[Keys.NAV_HIGHLIGHT_STYLE] = style.id }
+    }
+
+    suspend fun setNavDensity(density: NavDensity) {
+        context.tewwDataStore.edit { it[Keys.NAV_DENSITY] = density.id }
     }
 
     suspend fun setDarkMode(enabled: Boolean) {

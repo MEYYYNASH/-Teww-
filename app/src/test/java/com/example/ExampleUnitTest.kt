@@ -27,6 +27,10 @@ import com.example.playback.SpectrumFftMath
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
+import com.example.ui.theme.NavBarStyle
+import com.example.ui.theme.NavDensity
+import com.example.ui.theme.NavHighlightStyle
+import com.example.ui.theme.NavLabelMode
 import com.example.ui.theme.PlayerSkinId
 import com.example.ui.theme.containsKhmerScript
 import com.example.ui.theme.paletteForTheme
@@ -167,7 +171,7 @@ class ExampleUnitTest {
     fun chunkedDownloaderContentRangeAndHeaderRegistryWork() {
         assertEquals(4_194_304L, DownloadManagerEngine.parseContentRangeTotal("bytes 0-524287/4194304"))
         assertEquals(0L, DownloadManagerEngine.parseContentRangeTotal("bytes 0-524287/*"))
-        assertEquals(512L * 1024L, DownloadManagerEngine.CHUNK_SIZE_BYTES)
+        assertEquals(2L * 1024L * 1024L, DownloadManagerEngine.CHUNK_SIZE_BYTES)
 
         val testUrl = "https://rr1---sn-example.googlevideo.com/videoplayback?id=abc"
         StreamHeaderRegistry.register(testUrl, "Custom-Agent/1.0")
@@ -495,5 +499,60 @@ class ExampleUnitTest {
         assertEquals(0, eq.virtualizerStrength)
         assertEquals(0, eq.reverbPreset)
         assertTrue(REVERB_PRESET_OPTIONS.size >= 5)
+    }
+
+    @Test
+    fun youtubeThumbnailNormalizationPreservesHqAndGeneratesFallbacks() {
+        val hq = NewPipeMusicEngine.normalizeYouTubeArtworkUrl(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oaymwEmCOADEOgC",
+            "dQw4w9WgXcQ"
+        )
+        assertTrue(hq != null && hq.contains("/hqdefault.jpg") && !hq.contains("hqhqdefault"))
+
+        val maxres = NewPipeMusicEngine.normalizeYouTubeArtworkUrl(
+            "https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/maxresdefault.webp",
+            "dQw4w9WgXcQ"
+        )
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg", maxres)
+
+        val upgraded = NewPipeMusicEngine.normalizeYouTubeArtworkUrl(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/default.jpg",
+            "dQw4w9WgXcQ"
+        )
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", upgraded)
+
+        val repairedCorrupt = NewPipeMusicEngine.normalizeYouTubeArtworkUrl(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/sdhqdefault.jpg",
+            "dQw4w9WgXcQ"
+        )
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", repairedCorrupt)
+
+        assertEquals(
+            "dQw4w9WgXcQ",
+            NewPipeMusicEngine.extractVideoIdFromThumbnailUrl("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg")
+        )
+        val candidates = NewPipeMusicEngine.buildYouTubeThumbnailCandidates(
+            primaryArtworkUrl = null,
+            sourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        )
+        assertTrue(candidates.contains("https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg"))
+        assertTrue(candidates.contains("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"))
+        assertTrue(candidates.contains("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"))
+    }
+
+    @Test
+    fun customizableNavigationStylesAndOptionsResolveCleanly() {
+        assertEquals(2, NavBarStyle.entries.size)
+        NavBarStyle.entries.forEach { assertEquals(it, NavBarStyle.fromId(it.id)) }
+        assertEquals(NavBarStyle.SPLIT_PILL, NavBarStyle.fromId("unknown"))
+
+        NavLabelMode.entries.forEach { assertEquals(it, NavLabelMode.fromId(it.id)) }
+        assertEquals(NavLabelMode.AUTO, NavLabelMode.fromId(null))
+
+        NavHighlightStyle.entries.forEach { assertEquals(it, NavHighlightStyle.fromId(it.id)) }
+        assertEquals(NavHighlightStyle.LIQUID_CIRCLE, NavHighlightStyle.fromId(null))
+
+        NavDensity.entries.forEach { assertEquals(it, NavDensity.fromId(it.id)) }
+        assertEquals(NavDensity.STANDARD, NavDensity.fromId(null))
     }
 }

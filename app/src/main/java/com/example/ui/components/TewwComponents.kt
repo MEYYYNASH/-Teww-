@@ -24,9 +24,11 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,22 +102,60 @@ import com.example.playback.AudioSpectrumFrame
 import com.example.playback.PlaybackUiState
 import com.example.ui.TewwTab
 import com.example.ui.theme.LocalTewwColors
+import com.example.ui.theme.NavBarStyle
+import com.example.ui.theme.NavDensity
+import com.example.ui.theme.NavHighlightStyle
+import com.example.ui.theme.NavLabelMode
 import com.example.ui.theme.coverGradientForHue
-import com.example.ui.theme.tewwGlassSurface
 import com.example.ui.theme.titleStyleForText
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Floating frosted-glass pill bottom bar (66dp high) with a fluid spring-sliding active pill
- * indicator that glides across tabs and harmonizes with the active track's dynamic accent color.
+ * Soft vertical gradient scrim sitting behind the bottom FloatingMiniPlayer + FloatingPillNavBar
+ * so scrolled track lists gently fade away rather than bleeding sharply behind dock text & icons.
  */
+@Composable
+fun TewwBottomDockScrim(
+    hasMiniPlayer: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTewwColors.current
+    val scrimHeight = if (hasMiniPlayer) 208.dp else 132.dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(scrimHeight)
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.35f to c.bg.copy(alpha = if (c.isDark) 0.56f else 0.64f),
+                    0.72f to c.bg.copy(alpha = if (c.isDark) 0.88f else 0.92f),
+                    1.0f to c.bg.copy(alpha = if (c.isDark) 0.96f else 0.98f)
+                )
+            )
+    )
+}
+
+/**
+ * Customizable Floating Bottom Navigation Dock supporting:
+ * - New Style (`SPLIT_PILL`): 4-tab frosted pill (Home, YouTube, Library, Profile) + detached Search circle
+ * - Old Style (`CLASSIC_PILL`): Full-width 5-tab labeled frosted bar
+ * Supports customizable Labels (`AUTO`, `ALWAYS`, `ICONS_ONLY`), Active Highlight (`LIQUID_CIRCLE`, `ALBUM_GLOW`),
+ * Bar Height (`STANDARD`, `COMPACT`), and long-press to launch the Navigation Studio customizer.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingPillNavBar(
     selectedTab: TewwTab,
     onTabSelected: (TewwTab) -> Unit,
     dynamicAccent: Color? = null,
+    navBarStyle: NavBarStyle = NavBarStyle.SPLIT_PILL,
+    navLabelMode: NavLabelMode = NavLabelMode.AUTO,
+    navHighlightStyle: NavHighlightStyle = NavHighlightStyle.LIQUID_CIRCLE,
+    navDensity: NavDensity = NavDensity.STANDARD,
+    onLongPressCustomize: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val c = LocalTewwColors.current
@@ -124,129 +164,410 @@ fun FloatingPillNavBar(
         animationSpec = tween(550, easing = FastOutSlowInEasing),
         label = "navDynamicAccent"
     )
-    val items = listOf(
-        Triple(TewwTab.HOME, "Home", "nav_home"),
-        Triple(TewwTab.DISCOVER, "YouTube", "nav_youtube"),
-        Triple(TewwTab.SEARCH, "Search", "nav_search"),
-        Triple(TewwTab.LIBRARY, "Library", "nav_library"),
-        Triple(TewwTab.PROFILE, "Profile", "nav_profile")
+    val barHeight = when {
+        navDensity == NavDensity.COMPACT -> 58.dp
+        navBarStyle == NavBarStyle.SPLIT_PILL && navLabelMode != NavLabelMode.ALWAYS -> 62.dp
+        else -> 66.dp
+    }
+    val showLabels = when (navLabelMode) {
+        NavLabelMode.ALWAYS -> true
+        NavLabelMode.ICONS_ONLY -> false
+        NavLabelMode.AUTO -> navBarStyle == NavBarStyle.CLASSIC_PILL
+    }
+
+    val dockFillTop = c.cardOpaque.copy(alpha = if (c.isDark) 0.94f else 0.97f)
+    val dockFillBottom = c.cardOpaque.copy(alpha = if (c.isDark) 0.90f else 0.94f)
+    val dockBorderBrush = Brush.linearGradient(
+        colors = listOf(
+            c.glassHighlight,
+            activeAccent.copy(alpha = if (c.isDark) 0.28f else 0.20f),
+            c.border
+        )
     )
-    val selectedIdx = items.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = if (navBarStyle == NavBarStyle.SPLIT_PILL) 16.dp else 12.dp)
             .padding(bottom = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(66.dp)
-                .shadow(
-                    elevation = if (c.isDark) 20.dp else 14.dp,
-                    shape = CircleShape,
-                    ambientColor = activeAccent.copy(alpha = if (c.isDark) 0.34f else 0.16f),
-                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.14f)
-                )
-                .tewwGlassSurface(colors = c, shape = CircleShape, strong = true)
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        ) {
-            val slotWidth = maxWidth / items.size
-            val indicatorOffsetX by animateDpAsState(
-                targetValue = slotWidth * selectedIdx,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = 430f
-                ),
-                label = "navSlidingPillX"
+        if (navBarStyle == NavBarStyle.SPLIT_PILL) {
+            val mainTabs = listOf(
+                Triple(TewwTab.HOME, "Home", "nav_home"),
+                Triple(TewwTab.DISCOVER, "YouTube", "nav_youtube"),
+                Triple(TewwTab.LIBRARY, "Library", "nav_library"),
+                Triple(TewwTab.PROFILE, "Profile", "nav_profile")
             )
-
-            // Smooth gliding active capsule indicator behind the tabs
-            Box(
-                modifier = Modifier
-                    .offset(x = indicatorOffsetX)
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                activeAccent.copy(alpha = if (c.isDark) 0.28f else 0.18f),
-                                activeAccent.copy(alpha = if (c.isDark) 0.14f else 0.08f)
-                            )
-                        )
-                    )
-                    .border(
-                        width = 0.75.dp,
-                        color = activeAccent.copy(alpha = if (c.isDark) 0.42f else 0.28f),
-                        shape = CircleShape
-                    )
-            )
+            val mainSelectedIdx = mainTabs.indexOfFirst { it.first == selectedTab }
+            val hasMainSelection = mainSelectedIdx >= 0
+            val isSearchSelected = selectedTab == TewwTab.SEARCH
 
             Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("nav_style_split_pill"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items.forEach { (tab, label, tag) ->
-                    val isSelected = selectedTab == tab
-                    val contentTint by animateColorAsState(
-                        targetValue = if (isSelected) activeAccent else c.muted,
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        label = "navTint"
+                // Left rounded frosted pill containing the 4 core hubs
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(barHeight)
+                        .shadow(
+                            elevation = if (c.isDark) 20.dp else 14.dp,
+                            shape = CircleShape,
+                            ambientColor = activeAccent.copy(alpha = if (c.isDark) 0.30f else 0.14f),
+                            spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.14f)
+                        )
+                        .clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(dockFillTop, dockFillBottom)))
+                        .border(1.dp, dockBorderBrush, CircleShape)
+                        .padding(horizontal = 5.dp, vertical = 5.dp)
+                ) {
+                    val slotWidth = maxWidth / mainTabs.size
+                    val clampedIdx = mainSelectedIdx.coerceAtLeast(0)
+                    val indicatorOffsetX by animateDpAsState(
+                        targetValue = slotWidth * clampedIdx,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 430f),
+                        label = "splitNavPillX"
                     )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.12f else 1.0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "navIconScale"
+                    val indicatorAlpha by animateFloatAsState(
+                        targetValue = if (hasMainSelection) 1f else 0f,
+                        animationSpec = tween(220),
+                        label = "splitNavPillAlpha"
                     )
 
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .clickable { onTabSelected(tab) }
-                            .testTag(tag)
-                            .semantics {
-                                role = Role.Tab
-                                contentDescription = label
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                    if (indicatorAlpha > 0.01f) {
+                        NavActiveCapsule(
+                            activeAccent = activeAccent,
+                            highlightStyle = navHighlightStyle,
+                            modifier = Modifier
+                                .offset(x = indicatorOffsetX)
+                                .width(slotWidth)
+                                .fillMaxHeight()
+                                .alpha(indicatorAlpha)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
-                            }
-                        ) {
-                            when (tab) {
-                                TewwTab.HOME -> HomeIcon(tint = contentTint, size = 19.dp)
-                                TewwTab.DISCOVER -> PlayIcon(tint = contentTint, size = 18.dp)
-                                TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = 19.dp)
-                                TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = 19.dp)
-                                TewwTab.PROFILE -> ProfileIcon(tint = contentTint, size = 19.dp)
-                            }
+                        mainTabs.forEach { (tab, label, tag) ->
+                            val isSelected = selectedTab == tab
+                            NavTabSlot(
+                                tab = tab,
+                                label = label,
+                                testTag = tag,
+                                isSelected = isSelected,
+                                showLabel = showLabels,
+                                activeAccent = activeAccent,
+                                highlightStyle = navHighlightStyle,
+                                iconSize = if (showLabels) 18.dp else 21.dp,
+                                onClick = { onTabSelected(tab) },
+                                onLongClick = onLongPressCustomize,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 10.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            color = contentTint,
-                            maxLines = 1
+                    }
+                }
+
+                // Right detached circular Search button
+                val searchBgBrush = when {
+                    isSearchSelected && navHighlightStyle == NavHighlightStyle.LIQUID_CIRCLE -> {
+                        val fillColor = if (c.isDark) Color.White.copy(alpha = 0.22f) else Color.White
+                        Brush.verticalGradient(listOf(fillColor, fillColor.copy(alpha = 0.92f)))
+                    }
+                    isSearchSelected -> {
+                        Brush.verticalGradient(
+                            listOf(
+                                activeAccent.copy(alpha = if (c.isDark) 0.42f else 0.28f),
+                                activeAccent.copy(alpha = if (c.isDark) 0.26f else 0.16f)
+                            )
+                        )
+                    }
+                    else -> Brush.verticalGradient(listOf(dockFillTop, dockFillBottom))
+                }
+                val searchBorderColor = if (isSearchSelected) {
+                    activeAccent.copy(alpha = if (c.isDark) 0.72f else 0.52f)
+                } else {
+                    c.border
+                }
+                val searchTint by animateColorAsState(
+                    targetValue = when {
+                        isSearchSelected && navHighlightStyle == NavHighlightStyle.LIQUID_CIRCLE && !c.isDark ->
+                            c.text
+                        isSearchSelected -> activeAccent
+                        else -> c.text.copy(alpha = 0.80f)
+                    },
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    label = "detachedSearchTint"
+                )
+                val searchScale by animateFloatAsState(
+                    targetValue = if (isSearchSelected) 1.06f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "detachedSearchScale"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(barHeight)
+                        .graphicsLayer {
+                            scaleX = searchScale
+                            scaleY = searchScale
+                        }
+                        .shadow(
+                            elevation = if (c.isDark) 20.dp else 14.dp,
+                            shape = CircleShape,
+                            ambientColor = activeAccent.copy(alpha = if (isSearchSelected) 0.42f else 0.16f),
+                            spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.14f)
+                        )
+                        .clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(dockFillTop, dockFillBottom)))
+                        .background(searchBgBrush)
+                        .border(1.dp, searchBorderColor, CircleShape)
+                        .combinedClickable(
+                            onClick = { onTabSelected(TewwTab.SEARCH) },
+                            onLongClick = onLongPressCustomize
+                        )
+                        .testTag("nav_search")
+                        .semantics {
+                            role = Role.Tab
+                            contentDescription = "Search (long-press to customize navigation)"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        SearchIcon(
+                            tint = searchTint,
+                            size = if (showLabels) 19.dp else 22.dp
+                        )
+                        if (showLabels) {
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = "Search",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = if (isSearchSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = searchTint,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // Classic Dock (Old Style): Full-width 5-tab frosted capsule
+            val items = listOf(
+                Triple(TewwTab.HOME, "Home", "nav_home"),
+                Triple(TewwTab.DISCOVER, "YouTube", "nav_youtube"),
+                Triple(TewwTab.SEARCH, "Search", "nav_search"),
+                Triple(TewwTab.LIBRARY, "Library", "nav_library"),
+                Triple(TewwTab.PROFILE, "Profile", "nav_profile")
+            )
+            val selectedIdx = items.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(barHeight)
+                    .shadow(
+                        elevation = if (c.isDark) 20.dp else 14.dp,
+                        shape = CircleShape,
+                        ambientColor = activeAccent.copy(alpha = if (c.isDark) 0.34f else 0.16f),
+                        spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.14f)
+                    )
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(dockFillTop, dockFillBottom)))
+                    .border(1.dp, dockBorderBrush, CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .testTag("nav_style_classic_pill")
+            ) {
+                val slotWidth = maxWidth / items.size
+                val indicatorOffsetX by animateDpAsState(
+                    targetValue = slotWidth * selectedIdx,
+                    animationSpec = spring(
+                        dampingRatio = 0.78f,
+                        stiffness = 430f
+                    ),
+                    label = "navSlidingPillX"
+                )
+
+                NavActiveCapsule(
+                    activeAccent = activeAccent,
+                    highlightStyle = navHighlightStyle,
+                    modifier = Modifier
+                        .offset(x = indicatorOffsetX)
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items.forEach { (tab, label, tag) ->
+                        val isSelected = selectedTab == tab
+                        NavTabSlot(
+                            tab = tab,
+                            label = label,
+                            testTag = tag,
+                            isSelected = isSelected,
+                            showLabel = showLabels,
+                            activeAccent = activeAccent,
+                            highlightStyle = navHighlightStyle,
+                            iconSize = if (showLabels) 19.dp else 21.dp,
+                            onClick = { onTabSelected(tab) },
+                            onLongClick = onLongPressCustomize,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NavActiveCapsule(
+    activeAccent: Color,
+    highlightStyle: NavHighlightStyle,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTewwColors.current
+    val fillBrush = if (highlightStyle == NavHighlightStyle.LIQUID_CIRCLE) {
+        if (c.isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.12f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White,
+                    Color.White.copy(alpha = 0.94f)
+                )
+            )
+        }
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                activeAccent.copy(alpha = if (c.isDark) 0.30f else 0.20f),
+                activeAccent.copy(alpha = if (c.isDark) 0.15f else 0.09f)
+            )
+        )
+    }
+    val borderColor = if (highlightStyle == NavHighlightStyle.LIQUID_CIRCLE) {
+        if (c.isDark) Color.White.copy(alpha = 0.34f) else c.border.copy(alpha = 0.85f)
+    } else {
+        activeAccent.copy(alpha = if (c.isDark) 0.44f else 0.30f)
+    }
+    Box(
+        modifier = modifier
+            .then(
+                if (highlightStyle == NavHighlightStyle.LIQUID_CIRCLE && !c.isDark) {
+                    Modifier.shadow(
+                        elevation = 4.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.08f),
+                        spotColor = Color.Black.copy(alpha = 0.10f)
+                    )
+                } else Modifier
+            )
+            .clip(CircleShape)
+            .background(fillBrush)
+            .border(width = 0.85.dp, color = borderColor, shape = CircleShape)
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NavTabSlot(
+    tab: TewwTab,
+    label: String,
+    testTag: String,
+    isSelected: Boolean,
+    showLabel: Boolean,
+    activeAccent: Color,
+    highlightStyle: NavHighlightStyle,
+    iconSize: Dp,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTewwColors.current
+    val contentTint by animateColorAsState(
+        targetValue = when {
+            isSelected && highlightStyle == NavHighlightStyle.LIQUID_CIRCLE && !c.isDark -> c.text
+            isSelected && highlightStyle == NavHighlightStyle.LIQUID_CIRCLE && c.isDark -> Color.White
+            isSelected -> activeAccent
+            else -> c.muted
+        },
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "navTint"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isSelected) 1.10f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "navIconScale"
+    )
+
+    Column(
+        modifier = modifier
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag(testTag)
+            .semantics {
+                role = Role.Tab
+                contentDescription = label
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            }
+        ) {
+            when (tab) {
+                TewwTab.HOME -> HomeIcon(tint = contentTint, size = iconSize)
+                TewwTab.DISCOVER -> PlayIcon(tint = contentTint, size = iconSize - 1.dp)
+                TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = iconSize)
+                TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = iconSize)
+                TewwTab.PROFILE -> ProfileIcon(tint = contentTint, size = iconSize)
+            }
+        }
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (isSelected && highlightStyle == NavHighlightStyle.LIQUID_CIRCLE) contentTint else contentTint,
+                maxLines = 1
+            )
         }
     }
 }
@@ -370,8 +691,8 @@ fun FloatingMiniPlayer(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            c.cardOpaque.copy(alpha = if (c.isDark) 0.92f else 0.95f),
-                            c.cardOpaque.copy(alpha = if (c.isDark) 0.85f else 0.91f)
+                            c.cardOpaque.copy(alpha = if (c.isDark) 0.96f else 0.98f),
+                            c.cardOpaque.copy(alpha = if (c.isDark) 0.93f else 0.96f)
                         )
                     )
                 )

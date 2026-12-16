@@ -157,6 +157,71 @@ enum class LyricsAnimationStyle(
     }
 }
 
+/**
+ * Navigation Bar Layout Styles ("New Style" Split Liquid Pill vs "Old Style" Classic Full Dock).
+ */
+enum class NavBarStyle(
+    val id: String,
+    val displayName: String,
+    val subtitle: String
+) {
+    SPLIT_PILL(
+        id = "split_pill",
+        displayName = "Split Liquid",
+        subtitle = "4-tab frosted pill + detached Search circle"
+    ),
+    CLASSIC_PILL(
+        id = "classic_pill",
+        displayName = "Classic Dock",
+        subtitle = "Full-width 5-tab labeled frosted bar"
+    );
+
+    companion object {
+        fun fromId(raw: String?): NavBarStyle =
+            entries.firstOrNull { it.id == raw } ?: SPLIT_PILL
+    }
+}
+
+enum class NavLabelMode(
+    val id: String,
+    val displayName: String
+) {
+    AUTO("auto", "Auto"),
+    ALWAYS("always", "Always"),
+    ICONS_ONLY("icons_only", "Icons Only");
+
+    companion object {
+        fun fromId(raw: String?): NavLabelMode =
+            entries.firstOrNull { it.id == raw } ?: AUTO
+    }
+}
+
+enum class NavHighlightStyle(
+    val id: String,
+    val displayName: String
+) {
+    LIQUID_CIRCLE("liquid_circle", "Liquid Circle"),
+    ALBUM_GLOW("album_glow", "Album Glow");
+
+    companion object {
+        fun fromId(raw: String?): NavHighlightStyle =
+            entries.firstOrNull { it.id == raw } ?: LIQUID_CIRCLE
+    }
+}
+
+enum class NavDensity(
+    val id: String,
+    val displayName: String
+) {
+    STANDARD("standard", "Standard"),
+    COMPACT("compact", "Compact");
+
+    companion object {
+        fun fromId(raw: String?): NavDensity =
+            entries.firstOrNull { it.id == raw } ?: STANDARD
+    }
+}
+
 data class TewwPalette(
     val themeId: GlassThemeId,
     val isDark: Boolean,

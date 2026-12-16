@@ -305,8 +305,8 @@ fun ReleasesScreen(
             }
         }
 
-        // Built-in v2.5.0 Release Highlights Card
-        item(key = "releases_v250_highlights") {
+        // Built-in v2.7.0 Release Highlights Card
+        item(key = "releases_v270_highlights") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -314,7 +314,7 @@ fun ReleasesScreen(
                     .background(c.card)
                     .border(1.dp, c.accent.copy(alpha = 0.42f), RoundedCornerShape(26.dp))
                     .padding(20.dp)
-                    .testTag("release_v250_notes_card")
+                    .testTag("release_v270_notes_card")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -331,12 +331,10 @@ fun ReleasesScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• Live 20-Band FFT Spectrum Visualizer & Beat-Reactive Ambient Glow across all 6 player skins\n" +
-                        "• 3D Surround Virtualizer + Studio Reverb FX presets inside the Equalizer deck\n" +
-                        "• Personalized Daily Mixes & Mood Playlists (Daily Rotation, Khmer Vibes ខ្មែរ, Evening Chill)\n" +
-                        "• Offline Listening Wrapped & Stats Dashboard (minutes, streaks, peak vibe, Khmer vs Global %)\n" +
-                        "• Shareable 1080×1350 Lyric Poster Card Maker with 4 card themes, Khmer inline translations & gallery save\n" +
-                        "• Smart Queue Autoplay & Duplicate Track Cleaner keeping your best lossless/liked copies",
+                    text = "• Fixed YouTube cover art extraction (resolved thumbnail URL bug + auto-backfill for existing YouTube downloads)\n" +
+                        "• High-speed multi-segment parallel downloader with 2 MB chunks, 64 KB buffers, concurrent artwork fetch & zero Piped stall when direct streams succeed\n" +
+                        "• Customizable Navigation Dock Studio: switch between New Split Liquid Pill and Old Classic Dock, plus label, highlight & bar-size presets (long-press nav bar anytime)\n" +
+                        "• Added smooth bottom dock scrim & denser frosted glass to stop scrolled track text from bleeding behind the mini player and navigation bar",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted
                 )

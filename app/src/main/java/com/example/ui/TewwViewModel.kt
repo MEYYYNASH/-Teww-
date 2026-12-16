@@ -62,6 +62,10 @@ import com.example.ui.components.KhmerTranslationUiState
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
+import com.example.ui.theme.NavBarStyle
+import com.example.ui.theme.NavDensity
+import com.example.ui.theme.NavHighlightStyle
+import com.example.ui.theme.NavLabelMode
 import com.example.ui.theme.PlayerSkinId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -76,6 +80,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 enum class TewwTab(val index: Int) {
@@ -317,6 +323,8 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricsFetchJob: Job? = null
     private var khmerTranslateJob: Job? = null
     private val autoFetchedLyricsKeys = mutableSetOf<String>()
+    private val attemptedArtworkBackfillIds = mutableSetOf<Long>()
+    private val artworkBackfillMutex = Mutex()
     private var lastAutoplayTriggerKey: String? = null
 
     init {
@@ -326,6 +334,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             songs.collect { updated ->
                 playerController.refreshSongMetadata(updated)
+                backfillMissingYouTubeArtwork(updated)
             }
         }
         // Listening Wrapped local tracker: logs active listening every 5s without cloud telemetry
@@ -1534,6 +1543,70 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     fun setClassicGlassVinylMode(enabled: Boolean) {
         viewModelScope.launch {
             settingsStore.setClassicGlassVinylMode(enabled)
+        }
+    }
+
+    fun setNavBarStyle(style: NavBarStyle) {
+        viewModelScope.launch {
+            settingsStore.setNavBarStyle(style)
+            _snackbarMessage.value = "Navigation: ${style.displayName}"
+        }
+    }
+
+    fun setNavLabelMode(mode: NavLabelMode) {
+        viewModelScope.launch {
+            settingsStore.setNavLabelMode(mode)
+        }
+    }
+
+    fun setNavHighlightStyle(style: NavHighlightStyle) {
+        viewModelScope.launch {
+            settingsStore.setNavHighlightStyle(style)
+        }
+    }
+
+    fun setNavDensity(density: NavDensity) {
+        viewModelScope.launch {
+            settingsStore.setNavDensity(density)
+        }
+    }
+
+    private fun backfillMissingYouTubeArtwork(librarySongs: List<SongEntity>) {
+        val candidates = librarySongs.filter { song ->
+            song.id > 0L &&
+                song.id !in attemptedArtworkBackfillIds &&
+                (song.artworkPath.isNullOrBlank() || !File(song.artworkPath).exists()) &&
+                !song.sourceUrl.isNullOrBlank() &&
+                LinkImportService.extractYouTubeVideoId(song.sourceUrl) != null
+        }
+        if (candidates.isEmpty()) return
+        viewModelScope.launch {
+            artworkBackfillMutex.withLock {
+                for (song in candidates) {
+                    if (song.id in attemptedArtworkBackfillIds) continue
+                    attemptedArtworkBackfillIds.add(song.id)
+                    val src = song.sourceUrl ?: continue
+                    val baseName = File(song.filePath).nameWithoutExtension.ifBlank { "yt_art_${song.id}" }
+                    val cachedPath = runCatching {
+                        downloadEngine.fetchAndCacheArtwork(
+                            artworkUrl = null,
+                            sourceUrl = src,
+                            baseName = baseName
+                        )
+                    }.getOrNull()
+                    if (!cachedPath.isNullOrBlank()) {
+                        repository.updateSongFullTags(
+                            songId = song.id,
+                            title = song.title,
+                            artist = song.artist,
+                            album = song.album,
+                            year = song.year,
+                            genre = song.genre,
+                            artworkPath = cachedPath
+                        )
+                    }
+                }
+            }
         }
     }
 

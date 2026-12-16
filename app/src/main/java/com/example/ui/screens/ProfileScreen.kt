@@ -45,6 +45,7 @@ import com.example.ui.components.EditorialSwitch
 import com.example.ui.components.FolderIcon
 import com.example.ui.components.GlassThemePickerSection
 import com.example.ui.components.LyricsStudioSettingsCard
+import com.example.ui.components.NavigationStudioSettingsCard
 import com.example.ui.components.ServerIcon
 import com.example.ui.components.TagReleaseIcon
 import com.example.ui.components.formatBytesReadable
@@ -52,6 +53,10 @@ import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.LyricsAnimationStyle
+import com.example.ui.theme.NavBarStyle
+import com.example.ui.theme.NavDensity
+import com.example.ui.theme.NavHighlightStyle
+import com.example.ui.theme.NavLabelMode
 import com.example.ui.theme.tewwGlassSurface
 
 @Composable
@@ -90,7 +95,12 @@ fun ProfileScreen(
     onOpenDuplicateCleaner: () -> Unit = {},
     onToggleVisualizer: (Boolean) -> Unit = {},
     onToggleBeatGlow: (Boolean) -> Unit = {},
-    onToggleSmartAutoplay: (Boolean) -> Unit = {}
+    onToggleSmartAutoplay: (Boolean) -> Unit = {},
+    onSelectNavBarStyle: (NavBarStyle) -> Unit = {},
+    onSelectNavLabelMode: (NavLabelMode) -> Unit = {},
+    onSelectNavHighlightStyle: (NavHighlightStyle) -> Unit = {},
+    onSelectNavDensity: (NavDensity) -> Unit = {},
+    onOpenNavCustomizerSheet: () -> Unit = {}
 ) {
     val c = LocalTewwColors.current
     val hasNewRelease = releasesState.releases.any { it.isNewerThanInstalled }
@@ -201,6 +211,18 @@ fun ProfileScreen(
                     )
                 },
                 modifier = Modifier.testTag("profile_open_skin_picker_row")
+            )
+        }
+
+        // Navigation Dock Studio (New Split Liquid Pill vs Old Classic Dock)
+        item(key = "profile_navigation_studio") {
+            NavigationStudioSettingsCard(
+                preferences = preferences,
+                onSelectStyle = onSelectNavBarStyle,
+                onSelectLabelMode = onSelectNavLabelMode,
+                onSelectHighlightStyle = onSelectNavHighlightStyle,
+                onSelectDensity = onSelectNavDensity,
+                onOpenQuickSheet = onOpenNavCustomizerSheet
             )
         }
 

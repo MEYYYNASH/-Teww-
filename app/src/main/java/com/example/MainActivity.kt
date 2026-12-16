@@ -90,10 +90,12 @@ import com.example.ui.components.DuplicateCleanerSheet
 import com.example.ui.components.EditorialToastHost
 import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.ListeningWrappedDashboardSheet
+import com.example.ui.components.NavigationCustomizerBottomSheet
 import com.example.ui.components.rememberArtworkGlowPalette
 import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.components.OpenSourceLicensesDialog
 import com.example.ui.components.SkinPickerBottomSheet
+import com.example.ui.components.TewwBottomDockScrim
 import com.example.ui.components.TracklistImportSheet
 import com.example.network.ApkUpdateDownloader
 import com.example.network.LinkImportService
@@ -110,6 +112,7 @@ import com.example.ui.screens.YouTubeScreen
 import com.example.ui.theme.DynamicGlassAccent
 import com.example.ui.theme.LocalDynamicGlassAccent
 import com.example.ui.theme.LocalTewwColors
+import com.example.ui.theme.NavDensity
 import com.example.ui.theme.TewwAppTheme
 import com.example.ui.theme.TewwGlassBackdrop
 import com.example.widget.TewwPlayerWidgetProvider
@@ -181,6 +184,7 @@ fun TewwApp(
 
     var showTracklistSheet by remember { mutableStateOf(false) }
     var showProfileSkinPicker by remember { mutableStateOf(false) }
+    var showNavCustomizerSheet by remember { mutableStateOf(false) }
     var previewingMix by remember { mutableStateOf<DailyMix?>(null) }
     var showWrappedSheet by remember { mutableStateOf(false) }
     var showDuplicateCleanerSheet by remember { mutableStateOf(false) }
@@ -326,6 +330,7 @@ fun TewwApp(
         !isNowPlayingOpen &&
         !showTracklistSheet &&
         !showProfileSkinPicker &&
+        !showNavCustomizerSheet &&
         previewingMix == null &&
         !showWrappedSheet &&
         !showDuplicateCleanerSheet &&
@@ -373,7 +378,8 @@ fun TewwApp(
     ) {
         val c = LocalTewwColors.current
         val hasMiniPlayer = activeSong != null
-        val bottomContentPadding = if (hasMiniPlayer) 188.dp else 112.dp
+        val navExtraOffset = if (preferences.navDensity == NavDensity.COMPACT) 8.dp else 0.dp
+        val bottomContentPadding = (if (hasMiniPlayer) 188.dp else 112.dp) - navExtraOffset
 
         CompositionLocalProvider(
             LocalDynamicGlassAccent provides DynamicGlassAccent(
@@ -757,11 +763,24 @@ fun TewwApp(
                                 onOpenDuplicateCleaner = { showDuplicateCleanerSheet = true },
                                 onToggleVisualizer = viewModel::setVisualizerEnabled,
                                 onToggleBeatGlow = viewModel::setBeatGlowEnabled,
-                                onToggleSmartAutoplay = viewModel::setSmartAutoplayEnabled
+                                onToggleSmartAutoplay = viewModel::setSmartAutoplayEnabled,
+                                onSelectNavBarStyle = viewModel::setNavBarStyle,
+                                onSelectNavLabelMode = viewModel::setNavLabelMode,
+                                onSelectNavHighlightStyle = viewModel::setNavHighlightStyle,
+                                onSelectNavDensity = viewModel::setNavDensity,
+                                onOpenNavCustomizerSheet = { showNavCustomizerSheet = true }
                             )
                         }
                     }
                 }
+            }
+
+            // Soft bottom fade scrim so scrolling content dissolves cleanly behind the floating dock
+            if (!isNowPlayingOpen) {
+                TewwBottomDockScrim(
+                    hasMiniPlayer = hasMiniPlayer,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
 
             // Floating mini player (66dp pill) + 5-tab Floating pill bottom nav bar (66dp)
@@ -813,6 +832,11 @@ fun TewwApp(
                     FloatingPillNavBar(
                         selectedTab = selectedTab,
                         dynamicAccent = activeMusicPalette?.primaryGlow,
+                        navBarStyle = preferences.navBarStyle,
+                        navLabelMode = preferences.navLabelMode,
+                        navHighlightStyle = preferences.navHighlightStyle,
+                        navDensity = preferences.navDensity,
+                        onLongPressCustomize = { showNavCustomizerSheet = true },
                         onTabSelected = { tab ->
                             if (tab != TewwTab.LIBRARY) viewModel.openPlaylist(null)
                             viewModel.selectTab(tab)
@@ -913,6 +937,25 @@ fun TewwApp(
                     onSelectAppTheme = viewModel::setGlassTheme,
                     onToggleSyncAppTheme = viewModel::setSyncAppThemeWithAlbumArt,
                     onDismiss = { showProfileSkinPicker = false }
+                )
+            }
+
+            // Quick Navigation Dock Customizer Bottom Sheet (long-press nav bar or Profile studio)
+            AnimatedVisibility(
+                visible = showNavCustomizerSheet,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160))
+            ) {
+                NavigationCustomizerBottomSheet(
+                    navBarStyle = preferences.navBarStyle,
+                    navLabelMode = preferences.navLabelMode,
+                    navHighlightStyle = preferences.navHighlightStyle,
+                    navDensity = preferences.navDensity,
+                    onSelectStyle = viewModel::setNavBarStyle,
+                    onSelectLabelMode = viewModel::setNavLabelMode,
+                    onSelectHighlightStyle = viewModel::setNavHighlightStyle,
+                    onSelectDensity = viewModel::setNavDensity,
+                    onDismiss = { showNavCustomizerSheet = false }
                 )
             }
 

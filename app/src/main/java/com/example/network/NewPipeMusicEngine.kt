@@ -318,8 +318,8 @@ class NewPipeMusicEngine(
                 candidates.addAll(ranked)
             }
 
-            // Append Piped mirror fallback candidates if YouTube video ID is available
-            if (videoId != null && candidates.size < 4) {
+            // Only query Piped fallback mirrors synchronously when NewPipe yielded zero streams
+            if (videoId != null && candidates.isEmpty()) {
                 val mirrorStreams = fetchPipedFallbackStreams(videoId)
                 for (m in mirrorStreams) {
                     if (candidates.none { it.url == m.url }) {
@@ -341,12 +341,14 @@ class NewPipeMusicEngine(
 
             val finalTitle = resolvedTitle.ifBlank { "Untitled Track" }
             val finalArtist = resolvedArtist.ifBlank { if (isSoundCloud) "SoundCloud" else "YouTube" }
+            val safeArtwork = normalizeYouTubeArtworkUrl(resolvedArt, videoId)
+                ?: videoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
             MusicSearchTrack(
                 id = videoId ?: canonicalUrl.hashCode().toString(),
                 title = finalTitle,
                 artist = finalArtist,
                 durationMs = resolvedDurationMs,
-                artworkUrl = resolvedArt ?: videoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" },
+                artworkUrl = safeArtwork,
                 sourceUrl = canonicalUrl,
                 hue = AudioFileImporter.deterministicHue("$finalTitle::$finalArtist"),
                 providerLabel = if (isSoundCloud) "SoundCloud" else "YouTube Music",
@@ -501,6 +503,19 @@ class NewPipeMusicEngine(
         ).distinctBy { "${it.extension}_${it.bitrateKbps}" }
     }
 
+    private val fastMirrorClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
+            .build()
+    }
+
+    suspend fun fetchPipedFallbackStreamsForVideo(videoId: String): List<AudioStreamCandidate> =
+        withContext(Dispatchers.IO) {
+            fetchPipedFallbackStreams(videoId)
+        }
+
     private fun fetchPipedFallbackStreams(videoId: String): List<AudioStreamCandidate> {
         for (base in PIPED_FALLBACK_INSTANCES) {
             val result = runCatching {
@@ -508,7 +523,7 @@ class NewPipeMusicEngine(
                     .url("$base/streams/$videoId")
                     .header("User-Agent", StreamHeaderRegistry.DEFAULT_USER_AGENT)
                     .build()
-                client.newCall(req).execute().use { resp ->
+                fastMirrorClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use emptyList()
                     val body = resp.body?.string().orEmpty()
                     if (!body.trimStart().startsWith("{")) return@use emptyList()
@@ -575,6 +590,10 @@ class NewPipeMusicEngine(
 
         private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
 
+        private val THUMB_VIDEO_ID_REGEX = Regex("""/(?:vi|vi_webp)/([A-Za-z0-9_-]{11})/""")
+        private val CORRUPTED_YT_THUMB_REGEX = Regex("""/(?:hq|sd|mq|maxres)hqdefault\.(?:jpg|webp)""")
+        private val LOW_YT_THUMB_REGEX = Regex("""/(?:default|mqdefault)\.jpg(?=(\?|$))""")
+
         fun cleanArtistName(rawUploader: String): String {
             return rawUploader
                 .trim()
@@ -626,6 +645,59 @@ class NewPipeMusicEngine(
             return "$cleanT::$cleanA"
         }
 
+        fun extractVideoIdFromThumbnailUrl(url: String?): String? {
+            val raw = url?.trim().orEmpty()
+            if (raw.isEmpty()) return null
+            return THUMB_VIDEO_ID_REGEX.find(raw)?.groupValues?.getOrNull(1)
+        }
+
+        fun normalizeYouTubeArtworkUrl(
+            rawUrl: String?,
+            youtubeVideoId: String? = null
+        ): String? {
+            val trimmed = rawUrl?.trim().orEmpty()
+            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+                return youtubeVideoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+            }
+            var fixed = trimmed
+                .replace(Regex("""=w\d+-h\d+"""), "=w544-h544")
+                .replace("vi_webp/", "vi/")
+                .replace(".webp", ".jpg")
+
+            // Repair previously corrupted "hqhqdefault.jpg" / "sdhqdefault.jpg" URLs
+            if (CORRUPTED_YT_THUMB_REGEX.containsMatchIn(fixed)) {
+                val vid = youtubeVideoId ?: extractVideoIdFromThumbnailUrl(fixed)
+                if (vid != null) {
+                    return "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+                }
+                fixed = fixed
+                    .replace("/maxreshqdefault.jpg", "/maxresdefault.jpg")
+                    .replace("/sdhqdefault.jpg", "/sddefault.jpg")
+                    .replace("/hqhqdefault.jpg", "/hqdefault.jpg")
+                    .replace("/mqhqdefault.jpg", "/hqdefault.jpg")
+            }
+
+            // Upgrade only exact low-res `/default.jpg` or `/mqdefault.jpg` path segments
+            return LOW_YT_THUMB_REGEX.replace(fixed, "/hqdefault.jpg")
+        }
+
+        fun buildYouTubeThumbnailCandidates(
+            primaryArtworkUrl: String?,
+            sourceUrl: String?
+        ): List<String> {
+            val vid = sourceUrl?.let { LinkImportService.extractYouTubeVideoId(it) }
+                ?: extractVideoIdFromThumbnailUrl(primaryArtworkUrl)
+            val ordered = LinkedHashSet<String>()
+            normalizeYouTubeArtworkUrl(primaryArtworkUrl, vid)?.let { ordered.add(it) }
+            if (vid != null) {
+                ordered.add("https://i.ytimg.com/vi/$vid/sddefault.jpg")
+                ordered.add("https://i.ytimg.com/vi/$vid/hqdefault.jpg")
+                ordered.add("https://i.ytimg.com/vi/$vid/maxresdefault.jpg")
+                ordered.add("https://i.ytimg.com/vi/$vid/mqdefault.jpg")
+            }
+            return ordered.toList()
+        }
+
         fun pickBestThumbnailUrl(
             candidates: List<Pair<String, Int>>,
             youtubeVideoId: String?
@@ -634,12 +706,7 @@ class NewPipeMusicEngine(
                 .filter { it.first.startsWith("http://") || it.first.startsWith("https://") }
                 .maxByOrNull { it.second }
                 ?.first
-            if (best != null) {
-                return best
-                    .replace(Regex("""=w\d+-h\d+"""), "=w544-h544")
-                    .replace("default.jpg", "hqdefault.jpg")
-            }
-            return youtubeVideoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+            return normalizeYouTubeArtworkUrl(best, youtubeVideoId)
         }
     }
 }

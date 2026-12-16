@@ -1,6 +1,8 @@
 package com.example.network
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.example.data.AudioFileImporter
@@ -16,6 +18,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,14 +29,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 data class DownloadForegroundSnapshot(
     val hasActiveOrPaused: Boolean = false,
@@ -51,16 +61,19 @@ private data class DownloadTaskContext(
     val onError: (String) -> Unit
 )
 
+private data class ResolvedDownloadPlan(
+    val candidates: List<AudioStreamCandidate>,
+    val resolvedArtworkUrl: String?
+)
+
 /**
- * Reliable Audio Stream Downloader Engine:
- * - Downloads audio in 512 KB HTTP Range chunks (`Range: bytes=start-end`) via OkHttp.
- * - Registers & sends required User-Agent headers per stream URL from `StreamHeaderRegistry`.
- * - Automatically falls back across ranked `AudioStreamCandidate` entries (NewPipe primary +
- *   fallback mirrors, or fresh re-resolution) whenever a stream returns HTTP 403/410 or expires mid-download.
- * - Runs up to 3 concurrent transfers inside `BackgroundDownloadService` with live notifications.
- * - Verifies downloaded audio with `MediaMetadataRetriever`, caches cover art locally,
- *   saves cleanly to `Music/TEWW Music/` via Android 10+ `MediaStore.Audio`, and indexes into Room.
- * - Enforces optional Wi-Fi-only guard and duplicate detection.
+ * High-Speed Audio Stream Downloader Engine:
+ * - Parallel multi-segment HTTP Range transfers (up to 3 concurrent connections per track via
+ *   `FileChannel` positional writes) with automatic failover to sequential 2 MB chunks or 200 OK stream.
+ * - Connection-pooled OkHttp client (`maxRequestsPerHost = 12`) + 64 KB I/O buffers.
+ * - Concurrent high-res artwork fetching with normalized JPEG caching & multi-tier YouTube thumbnail fallback.
+ * - Lazy Piped mirror failover only if primary NewPipe streams return HTTP 403/410.
+ * - Runs up to 4 concurrent track downloads inside `BackgroundDownloadService`.
  */
 class DownloadManagerEngine(
     private val appContext: Context,
@@ -69,10 +82,15 @@ class DownloadManagerEngine(
     private val newPipeEngine: NewPipeMusicEngine = NewPipeMusicEngine(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        })
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(90, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -300,10 +318,25 @@ class DownloadManagerEngine(
                 return
             }
 
-            // Build ranked candidate list (primary pre-resolved + fresh NewPipe resolution + mirrors)
-            val candidates = resolveCandidatesForRecord(record, ctx)
+            // Resolve candidates + best artwork URL cleanly
+            val plan = resolveCandidatesForRecord(record, ctx)
+            val candidates = plan.candidates
+            val effectiveArtworkUrl = NewPipeMusicEngine.normalizeYouTubeArtworkUrl(
+                rawUrl = plan.resolvedArtworkUrl ?: record.artworkUrl,
+                youtubeVideoId = LinkImportService.extractYouTubeVideoId(record.sourceUrl)
+            )
             if (candidates.isEmpty()) {
                 throw IllegalStateException("No downloadable audio stream could be resolved for this song.")
+            }
+
+            val finalBaseName = partFile.nameWithoutExtension.removeSuffix(".part")
+            // Fetch & cache cover artwork concurrently while audio downloads
+            val artworkJob = scope.async {
+                fetchAndCacheArtwork(
+                    artworkUrl = effectiveArtworkUrl,
+                    sourceUrl = record.sourceUrl,
+                    baseName = finalBaseName
+                )
             }
 
             var chosenCandidate: AudioStreamCandidate? = null
@@ -312,7 +345,7 @@ class DownloadManagerEngine(
             for (candidate in candidates) {
                 StreamHeaderRegistry.register(candidate.url, candidate.userAgent)
                 try {
-                    downloadCandidateWithChunkedRange(
+                    downloadCandidateFast(
                         downloadId = downloadId,
                         candidate = candidate,
                         partFile = partFile,
@@ -321,9 +354,9 @@ class DownloadManagerEngine(
                     chosenCandidate = candidate
                     break
                 } catch (ce: CancellationException) {
+                    artworkJob.cancel()
                     throw ce
                 } catch (e: StreamExpiredOrForbiddenException) {
-                    // HTTP 403 / 410 or expired URL mid-download -> clear partial and try next candidate
                     runCatching { partFile.delete() }
                     lastError = e
                 } catch (e: Exception) {
@@ -332,20 +365,29 @@ class DownloadManagerEngine(
                 }
             }
 
-            // Last-chance fresh stream re-resolution if a YouTube URL expired between preview and download
+            // Lazy failover to Piped mirrors / fresh NewPipe extraction only if primary candidates failed
             if (chosenCandidate == null && isYouTubeOrSoundCloudUrl(record.sourceUrl)) {
-                val refreshed = newPipeEngine.extractTrackWithStreams(
-                    sourceUrl = record.sourceUrl,
-                    preferredTitle = record.title,
-                    preferredArtist = record.artist,
-                    preferredArtworkUrl = record.artworkUrl
-                ).getOrNull()?.streamCandidates.orEmpty()
+                val videoId = LinkImportService.extractYouTubeVideoId(record.sourceUrl)
+                val backupCandidates = buildList {
+                    if (videoId != null) {
+                        addAll(newPipeEngine.fetchPipedFallbackStreamsForVideo(videoId))
+                    }
+                    val refreshed = newPipeEngine.extractTrackWithStreams(
+                        sourceUrl = record.sourceUrl,
+                        preferredTitle = record.title,
+                        preferredArtist = record.artist,
+                        preferredArtworkUrl = effectiveArtworkUrl
+                    ).getOrNull()?.streamCandidates.orEmpty()
+                    refreshed.forEach { cand ->
+                        if (none { it.url == cand.url }) add(cand)
+                    }
+                }
 
-                for (candidate in refreshed) {
+                for (candidate in backupCandidates) {
                     StreamHeaderRegistry.register(candidate.url, candidate.userAgent)
                     try {
                         runCatching { partFile.delete() }
-                        downloadCandidateWithChunkedRange(
+                        downloadCandidateFast(
                             downloadId = downloadId,
                             candidate = candidate,
                             partFile = partFile,
@@ -354,6 +396,7 @@ class DownloadManagerEngine(
                         chosenCandidate = candidate
                         break
                     } catch (ce: CancellationException) {
+                        artworkJob.cancel()
                         throw ce
                     } catch (e: Exception) {
                         lastError = e
@@ -362,17 +405,18 @@ class DownloadManagerEngine(
             }
 
             val finalCandidate = chosenCandidate
-                ?: throw (lastError ?: IllegalStateException("All audio stream candidates failed."))
+                ?: run {
+                    artworkJob.cancel()
+                    throw (lastError ?: IllegalStateException("All audio stream candidates failed."))
+                }
 
             if (!partFile.exists() || partFile.length() < 1024L) {
+                artworkJob.cancel()
                 throw IllegalStateException("Downloaded audio file was empty or incomplete.")
             }
 
             val finalExt = finalCandidate.extension.ifBlank { "m4a" }
-            val finalFile = File(
-                repository.importer.audioDir,
-                "${partFile.nameWithoutExtension.removeSuffix(".part")}.$finalExt"
-            )
+            val finalFile = File(repository.importer.audioDir, "$finalBaseName.$finalExt")
             if (!partFile.renameTo(finalFile)) {
                 partFile.copyTo(finalFile, overwrite = true)
                 partFile.delete()
@@ -381,14 +425,13 @@ class DownloadManagerEngine(
             // Verify real audio duration & MIME using MediaMetadataRetriever
             val verification = MediaStoreAudioSaver.verifyAudioFile(finalFile)
             if (!verification.isValid) {
+                artworkJob.cancel()
                 runCatching { finalFile.delete() }
                 throw IllegalStateException("Downloaded file wasn't valid playable audio.")
             }
 
-            // Cache high-resolution album cover art locally in app storage
-            val artPath = record.artworkUrl?.let { url ->
-                downloadArtwork(url, finalFile.nameWithoutExtension)
-            }
+            // Await artwork that started concurrently with the audio stream
+            val artPath = runCatching { artworkJob.await() }.getOrNull()
 
             // Save cleanly to phone's Music/TEWW Music/ via MediaStore.Audio (zero broad permissions)
             var exportedToPublicMusic = false
@@ -453,9 +496,9 @@ class DownloadManagerEngine(
     private suspend fun resolveCandidatesForRecord(
         record: DownloadRecordEntity,
         ctx: DownloadTaskContext?
-    ): List<AudioStreamCandidate> {
+    ): ResolvedDownloadPlan {
         if (ctx != null && ctx.candidates.isNotEmpty()) {
-            return ctx.candidates
+            return ResolvedDownloadPlan(ctx.candidates, record.artworkUrl)
         }
 
         val url = record.sourceUrl.trim()
@@ -467,7 +510,10 @@ class DownloadManagerEngine(
                 preferredArtworkUrl = record.artworkUrl
             ).getOrNull()
             if (extracted != null && extracted.streamCandidates.isNotEmpty()) {
-                return extracted.streamCandidates
+                return ResolvedDownloadPlan(
+                    candidates = extracted.streamCandidates,
+                    resolvedArtworkUrl = extracted.artworkUrl ?: record.artworkUrl
+                )
             }
         }
 
@@ -477,16 +523,19 @@ class DownloadManagerEngine(
             ) != null
             if (!isKnownStreamingPage) {
                 val ext = guessExt(url, record.qualityLabel)
-                return listOf(
-                    AudioStreamCandidate(
-                        url = url,
-                        mimeType = MediaStoreAudioSaver.mimeForExtension(ext),
-                        formatLabel = ext.uppercase(),
-                        extension = ext,
-                        bitrateKbps = 0,
-                        userAgent = StreamHeaderRegistry.getUserAgent(url),
-                        sourceLabel = "Direct"
-                    )
+                return ResolvedDownloadPlan(
+                    candidates = listOf(
+                        AudioStreamCandidate(
+                            url = url,
+                            mimeType = MediaStoreAudioSaver.mimeForExtension(ext),
+                            formatLabel = ext.uppercase(),
+                            extension = ext,
+                            bitrateKbps = 0,
+                            userAgent = StreamHeaderRegistry.getUserAgent(url),
+                            sourceLabel = "Direct"
+                        )
+                    ),
+                    resolvedArtworkUrl = record.artworkUrl
                 )
             }
         }
@@ -497,22 +546,222 @@ class DownloadManagerEngine(
             artist = record.artist,
             artworkUrl = record.artworkUrl
         ).getOrNull()
-        return matched?.streamCandidates.orEmpty()
+        return ResolvedDownloadPlan(
+            candidates = matched?.streamCandidates.orEmpty(),
+            resolvedArtworkUrl = record.artworkUrl ?: matched?.artworkUrl
+        )
     }
 
     /**
-     * Downloads an audio stream using OkHttp in 512 KB HTTP Range chunks (`Range: bytes=start-end`)
-     * with automatic fallback to single-stream GET if a direct server returns HTTP 200 instead of 206.
-     * Throws `StreamExpiredOrForbiddenException` immediately on HTTP 403/410 so the caller switches
-     * seamlessly to the next ranked `AudioStreamCandidate`.
+     * High-throughput downloader:
+     * - On fresh downloads, fetches the first 1 MB chunk to probe Range support and total length.
+     *   If HTTP 206 + total length is returned, downloads all remaining 1 MB segments across
+     *   3 concurrent HTTP connections writing directly via `FileChannel.write(buf, pos)`.
+     * - On paused/resumed partial files or servers without known `Content-Range` total,
+     *   falls back seamlessly to sequential 2 MB chunked transfers or 200 OK full streaming.
      */
-    private suspend fun downloadCandidateWithChunkedRange(
+    private suspend fun downloadCandidateFast(
         downloadId: Long,
         candidate: AudioStreamCandidate,
         partFile: File,
         authHeader: Pair<String, String>?
     ) {
         val userAgent = StreamHeaderRegistry.getUserAgent(candidate.url)
+        val existingOffset = if (partFile.exists()) partFile.length() else 0L
+        if (existingOffset > 0L) {
+            downloadSequentialChunked(downloadId, candidate, partFile, userAgent, authHeader)
+            return
+        }
+
+        var totalBytes = candidate.contentLengthBytes.coerceAtLeast(0L)
+        val firstChunkEnd = CHUNK_SIZE_BYTES - 1L
+        val firstReqBuilder = Request.Builder()
+            .url(candidate.url)
+            .header("User-Agent", userAgent)
+            .header("Accept", "*/*")
+            .header("Range", "bytes=0-$firstChunkEnd")
+        if (authHeader != null) {
+            firstReqBuilder.header(authHeader.first, authHeader.second)
+        }
+
+        var firstWritten = 0L
+        var supportsPartialWithTotal = false
+
+        client.newCall(firstReqBuilder.build()).execute().use { response ->
+            when (response.code) {
+                403, 410 -> throw StreamExpiredOrForbiddenException("Stream returned HTTP ${response.code}")
+                416 -> {
+                    downloadFullStreamFallback(downloadId, candidate, partFile, userAgent, authHeader)
+                    return
+                }
+                !in 200..299 -> throw IOException("Server returned HTTP ${response.code}")
+            }
+
+            val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+            if (contentType.contains("text/html") || contentType.contains("application/json")) {
+                throw StreamExpiredOrForbiddenException("Stream returned non-audio response ($contentType)")
+            }
+
+            val body = response.body ?: throw IOException("Empty response body")
+
+            if (response.code == 200) {
+                val fullLen = body.contentLength().coerceAtLeast(0L)
+                if (fullLen > 0L) totalBytes = fullLen
+                streamBodyToFile(
+                    downloadId = downloadId,
+                    input = body.byteStream(),
+                    partFile = partFile,
+                    append = false,
+                    startOffset = 0L,
+                    totalBytes = totalBytes
+                )
+                return
+            }
+
+            // HTTP 206 Partial Content
+            val contentRange = response.header("Content-Range").orEmpty()
+            val parsedTotal = parseContentRangeTotal(contentRange)
+            if (parsedTotal > 0L) {
+                totalBytes = parsedTotal
+                supportsPartialWithTotal = true
+            }
+
+            firstWritten = streamBodyToFile(
+                downloadId = downloadId,
+                input = body.byteStream(),
+                partFile = partFile,
+                append = false,
+                startOffset = 0L,
+                totalBytes = totalBytes
+            )
+        }
+
+        // Complete in single initial chunk?
+        if ((totalBytes > 0L && firstWritten >= totalBytes) || firstWritten < CHUNK_SIZE_BYTES) {
+            repository.dao.updateDownloadProgress(
+                id = downloadId,
+                downloaded = firstWritten,
+                total = totalBytes.coerceAtLeast(firstWritten),
+                status = DownloadStatus.DOWNLOADING
+            )
+            return
+        }
+
+        // If server gave an exact total size and remaining bytes exist -> parallel multi-segment download!
+        if (supportsPartialWithTotal && totalBytes > firstWritten) {
+            downloadRemainingSegmentsInParallel(
+                downloadId = downloadId,
+                candidate = candidate,
+                partFile = partFile,
+                userAgent = userAgent,
+                authHeader = authHeader,
+                startOffset = firstWritten,
+                totalBytes = totalBytes
+            )
+        } else {
+            downloadSequentialChunked(downloadId, candidate, partFile, userAgent, authHeader)
+        }
+    }
+
+    private suspend fun downloadRemainingSegmentsInParallel(
+        downloadId: Long,
+        candidate: AudioStreamCandidate,
+        partFile: File,
+        userAgent: String,
+        authHeader: Pair<String, String>?,
+        startOffset: Long,
+        totalBytes: Long
+    ) = coroutineScope {
+        val segments = buildList {
+            var cursor = startOffset
+            while (cursor < totalBytes) {
+                val end = (cursor + PARALLEL_SEGMENT_BYTES - 1L).coerceAtMost(totalBytes - 1L)
+                add(cursor to end)
+                cursor = end + 1L
+            }
+        }
+        if (segments.isEmpty()) return@coroutineScope
+
+        val downloadedAtomic = AtomicLong(startOffset)
+        val lastProgressMs = AtomicLong(System.currentTimeMillis())
+        val workerSemaphore = Semaphore(PARALLEL_SEGMENT_WORKERS)
+
+        RandomAccessFile(partFile, "rw").use { raf ->
+            raf.setLength(totalBytes)
+            val channel = raf.channel
+            segments.map { (segStart, segEnd) ->
+                async(Dispatchers.IO) {
+                    workerSemaphore.withPermit {
+                        val reqBuilder = Request.Builder()
+                            .url(candidate.url)
+                            .header("User-Agent", userAgent)
+                            .header("Accept", "*/*")
+                            .header("Range", "bytes=$segStart-$segEnd")
+                        if (authHeader != null) {
+                            reqBuilder.header(authHeader.first, authHeader.second)
+                        }
+
+                        client.newCall(reqBuilder.build()).execute().use { resp ->
+                            if (resp.code == 403 || resp.code == 410) {
+                                throw StreamExpiredOrForbiddenException("Segment returned HTTP ${resp.code}")
+                            }
+                            if (resp.code != 206 && !resp.isSuccessful) {
+                                throw IOException("Segment returned HTTP ${resp.code}")
+                            }
+                            val body = resp.body ?: throw IOException("Empty segment body")
+                            val expectedLen = segEnd - segStart + 1L
+                            var writePos = segStart
+                            var segReadTotal = 0L
+                            val buf = ByteArray(IO_BUFFER_BYTES)
+
+                            body.byteStream().use { input ->
+                                while (true) {
+                                    val read = input.read(buf)
+                                    if (read == -1) break
+                                    val bb = ByteBuffer.wrap(buf, 0, read)
+                                    while (bb.hasRemaining()) {
+                                        val written = channel.write(bb, writePos)
+                                        writePos += written
+                                    }
+                                    segReadTotal += read
+                                    val nowTotal = downloadedAtomic.addAndGet(read.toLong())
+                                    val now = System.currentTimeMillis()
+                                    val prevEmit = lastProgressMs.get()
+                                    if (now - prevEmit >= 150L && lastProgressMs.compareAndSet(prevEmit, now)) {
+                                        repository.dao.updateDownloadProgress(
+                                            id = downloadId,
+                                            downloaded = nowTotal.coerceAtMost(totalBytes),
+                                            total = totalBytes,
+                                            status = DownloadStatus.DOWNLOADING
+                                        )
+                                    }
+                                }
+                            }
+                            if (segReadTotal < expectedLen) {
+                                throw IOException("Incomplete segment ($segReadTotal < $expectedLen)")
+                            }
+                        }
+                    }
+                }
+            }.awaitAll()
+            channel.force(false)
+        }
+
+        repository.dao.updateDownloadProgress(
+            id = downloadId,
+            downloaded = totalBytes,
+            total = totalBytes,
+            status = DownloadStatus.DOWNLOADING
+        )
+    }
+
+    private suspend fun downloadSequentialChunked(
+        downloadId: Long,
+        candidate: AudioStreamCandidate,
+        partFile: File,
+        userAgent: String,
+        authHeader: Pair<String, String>?
+    ) {
         var offset = if (partFile.exists()) partFile.length() else 0L
         var totalBytes = candidate.contentLengthBytes.coerceAtLeast(0L)
         var lastReportMs = 0L
@@ -533,7 +782,6 @@ class DownloadManagerEngine(
                 when (response.code) {
                     403, 410 -> throw StreamExpiredOrForbiddenException("Stream returned HTTP ${response.code}")
                     416 -> {
-                        // Range not satisfiable -> either already complete or stale partial
                         if (totalBytes > 0L && offset >= totalBytes) {
                             return
                         }
@@ -555,37 +803,13 @@ class DownloadManagerEngine(
 
                 val body = response.body ?: throw IOException("Empty response body")
 
-                // If server ignored Range and sent full 200 OK stream, write full stream and finish
                 if (response.code == 200) {
                     val fullLen = body.contentLength().coerceAtLeast(0L)
                     if (fullLen > 0L) totalBytes = fullLen
-                    var written = 0L
-                    val buf = ByteArray(16 * 1024)
-                    body.byteStream().use { input ->
-                        FileOutputStream(partFile, false).use { output ->
-                            while (true) {
-                                val read = input.read(buf)
-                                if (read == -1) break
-                                output.write(buf, 0, read)
-                                written += read
-                                val now = System.currentTimeMillis()
-                                if (now - lastReportMs >= 200L) {
-                                    lastReportMs = now
-                                    repository.dao.updateDownloadProgress(
-                                        id = downloadId,
-                                        downloaded = written,
-                                        total = totalBytes.coerceAtLeast(written),
-                                        status = DownloadStatus.DOWNLOADING
-                                    )
-                                }
-                            }
-                            output.flush()
-                        }
-                    }
+                    streamBodyToFile(downloadId, body.byteStream(), partFile, append = false, startOffset = 0L, totalBytes = totalBytes)
                     return
                 }
 
-                // HTTP 206 Partial Content — parse total size from `Content-Range: bytes start-end/total`
                 val contentRange = response.header("Content-Range").orEmpty()
                 val parsedTotal = parseContentRangeTotal(contentRange)
                 if (parsedTotal > 0L) {
@@ -593,30 +817,18 @@ class DownloadManagerEngine(
                 }
 
                 val append = offset > 0L
-                var chunkReadBytes = 0L
-                val buf = ByteArray(16 * 1024)
-                body.byteStream().use { input ->
-                    FileOutputStream(partFile, append).use { output ->
-                        while (true) {
-                            val read = input.read(buf)
-                            if (read == -1) break
-                            output.write(buf, 0, read)
-                            offset += read
-                            chunkReadBytes += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastReportMs >= 180L) {
-                                lastReportMs = now
-                                repository.dao.updateDownloadProgress(
-                                    id = downloadId,
-                                    downloaded = offset,
-                                    total = totalBytes,
-                                    status = DownloadStatus.DOWNLOADING
-                                )
-                            }
-                        }
-                        output.flush()
-                    }
-                }
+                val written = streamBodyToFile(
+                    downloadId = downloadId,
+                    input = body.byteStream(),
+                    partFile = partFile,
+                    append = append,
+                    startOffset = offset,
+                    totalBytes = totalBytes,
+                    initialReportMs = lastReportMs
+                )
+                val chunkReadBytes = written - offset
+                offset = written
+                lastReportMs = System.currentTimeMillis()
 
                 repository.dao.updateDownloadProgress(
                     id = downloadId,
@@ -625,12 +837,47 @@ class DownloadManagerEngine(
                     status = DownloadStatus.DOWNLOADING
                 )
 
-                // Done when we reached totalBytes or server returned less than a full 512 KB chunk
                 if ((totalBytes > 0L && offset >= totalBytes) || chunkReadBytes < CHUNK_SIZE_BYTES) {
                     return
                 }
             }
         }
+    }
+
+    private suspend fun streamBodyToFile(
+        downloadId: Long,
+        input: java.io.InputStream,
+        partFile: File,
+        append: Boolean,
+        startOffset: Long,
+        totalBytes: Long,
+        initialReportMs: Long = 0L
+    ): Long {
+        var offset = startOffset
+        var lastReportMs = initialReportMs
+        val buf = ByteArray(IO_BUFFER_BYTES)
+        input.use { stream ->
+            FileOutputStream(partFile, append).use { output ->
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read == -1) break
+                    output.write(buf, 0, read)
+                    offset += read
+                    val now = System.currentTimeMillis()
+                    if (now - lastReportMs >= 160L) {
+                        lastReportMs = now
+                        repository.dao.updateDownloadProgress(
+                            id = downloadId,
+                            downloaded = offset,
+                            total = totalBytes.coerceAtLeast(offset),
+                            status = DownloadStatus.DOWNLOADING
+                        )
+                    }
+                }
+                output.flush()
+            }
+        }
+        return offset
     }
 
     private suspend fun downloadFullStreamFallback(
@@ -654,30 +901,14 @@ class DownloadManagerEngine(
             if (!resp.isSuccessful) throw IOException("Server returned HTTP ${resp.code}")
             val body = resp.body ?: throw IOException("Empty stream body")
             val total = body.contentLength().coerceAtLeast(0L)
-            var downloaded = 0L
-            var lastEmit = 0L
-            val buf = ByteArray(16 * 1024)
-            body.byteStream().use { input ->
-                FileOutputStream(partFile, false).use { output ->
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read == -1) break
-                        output.write(buf, 0, read)
-                        downloaded += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmit >= 200L) {
-                            lastEmit = now
-                            repository.dao.updateDownloadProgress(
-                                id = downloadId,
-                                downloaded = downloaded,
-                                total = total,
-                                status = DownloadStatus.DOWNLOADING
-                            )
-                        }
-                    }
-                    output.flush()
-                }
-            }
+            streamBodyToFile(
+                downloadId = downloadId,
+                input = body.byteStream(),
+                partFile = partFile,
+                append = false,
+                startOffset = 0L,
+                totalBytes = total
+            )
         }
     }
 
@@ -718,28 +949,95 @@ class DownloadManagerEngine(
         )
     }
 
-    private fun downloadArtwork(artworkUrl: String, baseName: String): String? = runCatching {
+    /**
+     * Fetches, validates, and caches high-resolution cover artwork locally as JPEG,
+     * automatically falling back across YouTube thumbnail resolutions if the primary URL fails.
+     */
+    suspend fun fetchAndCacheArtwork(
+        artworkUrl: String?,
+        sourceUrl: String,
+        baseName: String
+    ): String? = withContext(Dispatchers.IO) {
+        val candidates = NewPipeMusicEngine.buildYouTubeThumbnailCandidates(
+            primaryArtworkUrl = artworkUrl,
+            sourceUrl = sourceUrl
+        )
+        for (url in candidates) {
+            val saved = downloadAndSaveSingleArtwork(url, baseName)
+            if (saved != null) return@withContext saved
+        }
+        null
+    }
+
+    private fun downloadAndSaveSingleArtwork(artworkUrl: String, baseName: String): String? = runCatching {
         val req = Request.Builder()
             .url(artworkUrl)
             .header("User-Agent", StreamHeaderRegistry.DEFAULT_USER_AGENT)
+            .header("Accept", "image/jpeg,image/png,image/webp,image/*,*/*;q=0.8")
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
             val ct = resp.header("Content-Type").orEmpty().lowercase()
-            if (!ct.startsWith("image/")) return@use null
+            if (ct.contains("text/html") || ct.contains("application/json")) return@use null
             val bytes = resp.body?.bytes() ?: return@use null
             if (bytes.size < 512) return@use null
+
             val out = File(repository.importer.artworkDir, "$baseName.jpg")
-            FileOutputStream(out).use { it.write(bytes) }
-            out.absolutePath
+            val decoded = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            if (decoded != null) {
+                try {
+                    // Reject tiny 120x90 YouTube gray placeholder thumbnails when better candidates exist
+                    if (decoded.width < 160 && artworkUrl.contains("ytimg.com") && !artworkUrl.contains("mqdefault")) {
+                        return@use null
+                    }
+                    val maxDim = 1024
+                    val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
+                        val scale = maxDim.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+                        Bitmap.createScaledBitmap(
+                            decoded,
+                            (decoded.width * scale).toInt().coerceAtLeast(1),
+                            (decoded.height * scale).toInt().coerceAtLeast(1),
+                            true
+                        )
+                    } else {
+                        decoded
+                    }
+                    try {
+                        FileOutputStream(out).use { fos ->
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                        }
+                    } finally {
+                        if (scaled !== decoded) scaled.recycle()
+                    }
+                } finally {
+                    decoded.recycle()
+                }
+                return@use out.absolutePath
+            }
+
+            // Raw image header fallback (JPEG / PNG / WEBP)
+            val isKnownImageBytes = bytes.size >= 12 && (
+                (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) ||
+                    (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte()) ||
+                    (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte())
+                )
+            if (isKnownImageBytes || ct.startsWith("image/")) {
+                FileOutputStream(out).use { it.write(bytes) }
+                out.absolutePath
+            } else {
+                null
+            }
         }
     }.getOrNull()
 
     private class StreamExpiredOrForbiddenException(message: String) : IOException(message)
 
     companion object {
-        const val CHUNK_SIZE_BYTES: Long = 512L * 1024L
-        private const val MAX_CONCURRENT_DOWNLOADS = 3
+        const val CHUNK_SIZE_BYTES: Long = 2L * 1024L * 1024L
+        private const val PARALLEL_SEGMENT_BYTES: Long = 1024L * 1024L
+        private const val PARALLEL_SEGMENT_WORKERS = 3
+        private const val IO_BUFFER_BYTES = 64 * 1024
+        private const val MAX_CONCURRENT_DOWNLOADS = 4
 
         @Volatile
         private var INSTANCE: DownloadManagerEngine? = null

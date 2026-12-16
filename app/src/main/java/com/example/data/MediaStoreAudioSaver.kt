@@ -88,7 +88,7 @@ object MediaStoreAudioSaver {
         try {
             resolver.openOutputStream(insertedUri)?.use { out ->
                 FileInputStream(sourceFile).use { input ->
-                    input.copyTo(out, bufferSize = 16 * 1024)
+                    input.copyTo(out, bufferSize = 64 * 1024)
                 }
             } ?: error("Failed to open MediaStore output stream")
 
