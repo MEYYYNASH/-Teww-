@@ -571,3 +571,187 @@ fun ConcaveBezierArcScrubber(
         )
     }
 }
+
+/**
+ * Neo-brutalist sticker pill scrubber for the Pop Sticker skin:
+ * crisp ink-bordered cream track, bold dark ink fill, and a circular neon-lime thumb with hard shadow.
+ */
+@Composable
+fun PopStickerScrubber(
+    progressFraction: Float,
+    onScrubFraction: (Float) -> Unit,
+    onScrubFinished: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var dragFrac by remember { mutableFloatStateOf(progressFraction) }
+    val clamped = progressFraction.coerceIn(0f, 1f)
+    val ink = Color(0xFF14121F)
+    val lime = Color(0xFFD8FF48)
+    val cream = Color(0xFFFBF6EA)
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val pad = 12.dp.toPx()
+                    val frac = ((offset.x - pad) / (size.width - pad * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    dragFrac = frac
+                    onScrubFinished(frac)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val pad = 12.dp.toPx()
+                        val frac = ((offset.x - pad) / (size.width - pad * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        dragFrac = frac
+                        onScrubFraction(frac)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val pad = 12.dp.toPx()
+                        val frac = ((change.position.x - pad) / (size.width - pad * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        dragFrac = frac
+                        onScrubFraction(frac)
+                    },
+                    onDragEnd = { onScrubFinished(dragFrac) },
+                    onDragCancel = { onScrubFinished(dragFrac) }
+                )
+            }
+            .testTag("pop_sticker_scrubber")
+    ) {
+        val pad = 11.dp.toPx()
+        val trackHeight = 10.dp.toPx()
+        val trackTop = (size.height - trackHeight) / 2f
+        val trackWidth = (size.width - pad * 2f).coerceAtLeast(1f)
+        val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+
+        // Hard offset shadow under track
+        drawRoundRect(
+            color = ink,
+            topLeft = Offset(pad + 2.dp.toPx(), trackTop + 2.5.dp.toPx()),
+            size = androidx.compose.ui.geometry.Size(trackWidth, trackHeight),
+            cornerRadius = radius
+        )
+        // Cream base pill track
+        drawRoundRect(
+            color = cream,
+            topLeft = Offset(pad, trackTop),
+            size = androidx.compose.ui.geometry.Size(trackWidth, trackHeight),
+            cornerRadius = radius
+        )
+        // Active ink fill
+        val fillWidth = (trackWidth * clamped).coerceAtLeast(trackHeight)
+        if (clamped > 0.004f) {
+            drawRoundRect(
+                color = ink,
+                topLeft = Offset(pad, trackTop),
+                size = androidx.compose.ui.geometry.Size(fillWidth.coerceAtMost(trackWidth), trackHeight),
+                cornerRadius = radius
+            )
+        }
+        // Crisp 2dp ink border around track
+        drawRoundRect(
+            color = ink,
+            topLeft = Offset(pad, trackTop),
+            size = androidx.compose.ui.geometry.Size(trackWidth, trackHeight),
+            cornerRadius = radius,
+            style = Stroke(width = 2.dp.toPx())
+        )
+
+        // Circular neon-lime thumb with hard ink shadow + border
+        val thumbCenter = Offset(pad + trackWidth * clamped, size.height / 2f)
+        val thumbR = 9.5.dp.toPx()
+        drawCircle(
+            color = ink,
+            radius = thumbR,
+            center = Offset(thumbCenter.x + 2.dp.toPx(), thumbCenter.y + 2.dp.toPx())
+        )
+        drawCircle(
+            color = lime,
+            radius = thumbR,
+            center = thumbCenter
+        )
+        drawCircle(
+            color = ink,
+            radius = thumbR,
+            center = thumbCenter,
+            style = Stroke(width = 2.2.dp.toPx())
+        )
+    }
+}
+
+/**
+ * Swiss gallery razor-sharp hairline progress scrubber for the Editorial Mono skin.
+ */
+@Composable
+fun EditorialHairlineScrubber(
+    progressFraction: Float,
+    accentColor: Color,
+    trackColor: Color,
+    onScrubFraction: (Float) -> Unit,
+    onScrubFinished: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var dragFrac by remember { mutableFloatStateOf(progressFraction) }
+    val clamped = progressFraction.coerceIn(0f, 1f)
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val pad = 6.dp.toPx()
+                    val frac = ((offset.x - pad) / (size.width - pad * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    dragFrac = frac
+                    onScrubFinished(frac)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val pad = 6.dp.toPx()
+                        val frac = ((offset.x - pad) / (size.width - pad * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        dragFrac = frac
+                        onScrubFraction(frac)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val pad = 6.dp.toPx()
+                        val frac = ((change.position.x - pad) / (size.width - pad * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        dragFrac = frac
+                        onScrubFraction(frac)
+                    },
+                    onDragEnd = { onScrubFinished(dragFrac) },
+                    onDragCancel = { onScrubFinished(dragFrac) }
+                )
+            }
+            .testTag("editorial_mono_scrubber")
+    ) {
+        val pad = 6.dp.toPx()
+        val cy = size.height / 2f
+        val trackW = (size.width - pad * 2f).coerceAtLeast(1f)
+        drawLine(
+            color = trackColor,
+            start = Offset(pad, cy),
+            end = Offset(pad + trackW, cy),
+            strokeWidth = 1.5.dp.toPx()
+        )
+        drawLine(
+            color = accentColor,
+            start = Offset(pad, cy),
+            end = Offset(pad + trackW * clamped, cy),
+            strokeWidth = 2.5.dp.toPx()
+        )
+        val markerW = 8.dp.toPx()
+        val markerH = 12.dp.toPx()
+        drawRect(
+            color = accentColor,
+            topLeft = Offset(pad + trackW * clamped - markerW / 2f, cy - markerH / 2f),
+            size = androidx.compose.ui.geometry.Size(markerW, markerH)
+        )
+    }
+}

@@ -101,6 +101,7 @@ import com.example.ui.components.ChevronDownIcon
 import com.example.ui.components.ConcaveBezierArcScrubber
 import com.example.ui.components.CoverArtThumb
 import com.example.ui.components.EditIcon
+import com.example.ui.components.EditorialHairlineScrubber
 import com.example.ui.components.EqualizerBottomSheet
 import com.example.ui.components.EqualizerIcon
 import com.example.ui.components.HeartIcon
@@ -111,6 +112,7 @@ import com.example.ui.components.LyricsWebSearchDialog
 import com.example.ui.components.PauseIcon
 import com.example.ui.components.PlayIcon
 import com.example.ui.components.PlaybackSpeedAndCrossfadeSheet
+import com.example.ui.components.PopStickerScrubber
 import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.QueueIcon
 import com.example.ui.components.RepeatIcon
@@ -706,13 +708,18 @@ fun NowPlayingSheet(
                         }
                     } else {
                         // ===== SKIN-COORDINATED FULL COVER / TURNTABLE MODE =====
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 24.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
+                        // Adaptive vertical balance: on standard & tall phones, push the artwork and
+                        // lower control deck comfortably lower into the ergonomic thumb zone with zero
+                        // dead bottom void; on compact/split-screen heights, stay safely scrollable.
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val isCompactHeight = maxHeight < 650.dp
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (isCompactHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
                             // Swipe-down grab handle + Top Bar with Skin Picker & Queue
                             Column(
                                 modifier = Modifier
@@ -812,22 +819,34 @@ fun NowPlayingSheet(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            if (isCompactHeight) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                            } else {
+                                Spacer(modifier = Modifier.weight(if (skin == PlayerSkinId.FULL_BLEED) 1.0f else 0.72f))
+                            }
 
                             // Skin-tailored Artwork / Vinyl Turntable / Arch Portrait Stage
-                            SkinArtworkStage(
-                                skin = skin,
-                                song = song,
-                                isPlaying = playbackState.isPlaying,
-                                progressFraction = sliderFraction,
-                                classicGlassVinylMode = preferences.classicGlassVinylMode,
-                                skinPal = skinPal,
-                                onToggleClassicVinylMode = { onToggleClassicVinylMode(!preferences.classicGlassVinylMode) }
-                            )
+                            if (!(skin == PlayerSkinId.FULL_BLEED && !isCompactHeight)) {
+                                SkinArtworkStage(
+                                    skin = skin,
+                                    song = song,
+                                    isPlaying = playbackState.isPlaying,
+                                    progressFraction = sliderFraction,
+                                    classicGlassVinylMode = preferences.classicGlassVinylMode,
+                                    skinPal = skinPal,
+                                    onToggleClassicVinylMode = { onToggleClassicVinylMode(!preferences.classicGlassVinylMode) }
+                                )
+                            }
+
+                            if (isCompactHeight) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                            } else if (skin != PlayerSkinId.FULL_BLEED) {
+                                Spacer(modifier = Modifier.weight(0.46f))
+                            }
 
                             // Live Synced Lyric Ticker (with optional inline Khmer translation preview!)
                             if (liveTickerText != null) {
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 val tickerShape = if (skin == PlayerSkinId.EDITORIAL_MONO) RoundedCornerShape(4.dp) else RoundedCornerShape(20.dp)
                                 Column(
                                     modifier = Modifier
@@ -987,17 +1006,20 @@ fun NowPlayingSheet(
                                         onScrubFinished = { frac -> isScrubbing = false; onSeekTo((frac * totalMs).toLong()) }
                                     )
                                 }
-                                PlayerSkinId.EDITORIAL_MONO, PlayerSkinId.POP_STICKER -> {
-                                    Slider(
-                                        value = sliderFraction,
-                                        onValueChange = { frac -> isScrubbing = true; scrubFraction = frac },
-                                        onValueChangeFinished = { isScrubbing = false; onSeekTo((scrubFraction * totalMs).toLong()) },
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = if (skin == PlayerSkinId.POP_STICKER) Color(0xFF14121F) else skinPal.accent,
-                                            activeTrackColor = if (skin == PlayerSkinId.POP_STICKER) Color(0xFF14121F) else skinPal.accent,
-                                            inactiveTrackColor = skinPal.textPrimary.copy(alpha = 0.20f)
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
+                                PlayerSkinId.POP_STICKER -> {
+                                    PopStickerScrubber(
+                                        progressFraction = sliderFraction,
+                                        onScrubFraction = { frac -> isScrubbing = true; scrubFraction = frac },
+                                        onScrubFinished = { frac -> isScrubbing = false; onSeekTo((frac * totalMs).toLong()) }
+                                    )
+                                }
+                                PlayerSkinId.EDITORIAL_MONO -> {
+                                    EditorialHairlineScrubber(
+                                        progressFraction = sliderFraction,
+                                        accentColor = skinPal.accent,
+                                        trackColor = skinPal.textPrimary.copy(alpha = 0.22f),
+                                        onScrubFraction = { frac -> isScrubbing = true; scrubFraction = frac },
+                                        onScrubFinished = { frac -> isScrubbing = false; onSeekTo((frac * totalMs).toLong()) }
                                     )
                                 }
                                 else -> {
@@ -1173,7 +1195,8 @@ fun NowPlayingSheet(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
                         }
                     }
                 }
