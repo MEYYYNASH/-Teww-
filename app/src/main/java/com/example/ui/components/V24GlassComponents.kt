@@ -50,13 +50,34 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import com.example.data.local.SongEntity
 import com.example.ui.theme.GlassThemeId
+import com.example.ui.theme.LocalOpticalGlassConfig
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.paletteForTheme
 import com.example.ui.theme.tewwGlassSurface
+import com.example.ui.theme.tewwOpticalBlur
+import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+
+enum class MoodSoundPreset(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val speed: Float,
+    val pitch: Float,
+    val reverbPreset: Int
+) {
+    ORIGINAL("original", "Original", "1.0x clean", 1.0f, 1.0f, 0),
+    SLOWED_REVERB("slowed_reverb", "Slowed + Reverb", "0.85x · Hall", 0.85f, 0.90f, 5),
+    SUPER_SLOWED("super_slowed", "Super Slowed", "0.70x · Plate", 0.70f, 0.80f, 6),
+    NIGHTCORE("nightcore", "Nightcore", "1.25x · Bright", 1.25f, 1.15f, 0),
+    VOCAL_STUDY("vocal_study", "Vocal Study", "0.85x · Clear", 0.85f, 1.0f, 0)
+}
 
 /**
  * Interactive 5-Theme Glassmorphism Picker showing live frosted-glass preview cards
@@ -253,10 +274,15 @@ fun PlaybackSpeedAndCrossfadeSheet(
     playbackPitch: Float,
     crossfadeSeconds: Int,
     gaplessPlayback: Boolean,
+    reverbPreset: Int = 0,
     onSelectSpeed: (Float) -> Unit,
     onSelectPitch: (Float) -> Unit,
     onSelectCrossfadeSeconds: (Int) -> Unit,
     onToggleGapless: (Boolean) -> Unit,
+    onApplyMoodPreset: (MoodSoundPreset) -> Unit = { preset ->
+        onSelectSpeed(preset.speed)
+        onSelectPitch(preset.pitch)
+    },
     onDismiss: () -> Unit
 ) {
     val c = LocalTewwColors.current
@@ -319,14 +345,13 @@ fun PlaybackSpeedAndCrossfadeSheet(
                             color = c.muted
                         )
                     }
-                    if (playbackSpeed != 1.0f || playbackPitch != 1.0f) {
+                    if (playbackSpeed != 1.0f || playbackPitch != 1.0f || reverbPreset != 0) {
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(c.softTint)
                                 .clickable {
-                                    onSelectSpeed(1.0f)
-                                    onSelectPitch(1.0f)
+                                    onApplyMoodPreset(MoodSoundPreset.ORIGINAL)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                 .testTag("speed_reset_button")
@@ -336,6 +361,54 @@ fun PlaybackSpeedAndCrossfadeSheet(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = c.accent
                             )
+                        }
+                    }
+                }
+
+                // 1-Tap Mood Sound Lab Presets (Original, Slowed + Reverb, Super Slowed, Nightcore, Vocal Study)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "MOOD SOUND LAB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.accent
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MoodSoundPreset.entries.forEach { preset ->
+                            val isSelected = kotlin.math.abs(playbackSpeed - preset.speed) < 0.03f &&
+                                kotlin.math.abs(playbackPitch - preset.pitch) < 0.03f &&
+                                (preset.reverbPreset == 0 || reverbPreset == preset.reverbPreset)
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (isSelected) c.softTint else c.segmentedBg.copy(alpha = 0.7f))
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) c.accent else c.border,
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                    .clickable { onApplyMoodPreset(preset) }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                                    .testTag("mood_preset_${preset.id}"),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
+                                    color = if (isSelected) c.accent else c.text
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.muted
+                                )
+                            }
                         }
                     }
                 }
@@ -926,3 +999,308 @@ private fun OpticalSwitchRow(
     }
 }
 
+/**
+ * Interactive In-Player Optical Liquid Glass Sheet with live Blur Radius (0-40dp),
+ * Glass Opacity (35%-98%), quick refraction presets, Performance Mode, and live miniature control preview.
+ */
+@Composable
+fun OpticalGlassPlaybackControlsSheet(
+    songTitle: String,
+    songArtist: String,
+    artworkPath: String?,
+    accentColor: Color,
+    secondaryColor: Color,
+    backdropBlurDp: Float,
+    glassOpacity: Float,
+    performanceModeEnabled: Boolean,
+    onChangeBackdropBlurDp: (Float) -> Unit,
+    onChangeGlassOpacity: (Float) -> Unit,
+    onTogglePerformanceMode: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTewwColors.current
+    val optical = LocalOpticalGlassConfig.current
+    BackHandler(onBack = onDismiss)
+
+    val blurInt = backdropBlurDp.coerceIn(0f, 40f).roundToInt()
+    val opacityPercent = (glassOpacity.coerceIn(0.35f, 0.98f) * 100f).roundToInt()
+    val previewAlpha = optical.controlSurfaceAlpha(c.isDark, strong = false)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f))
+            .clickable(onClick = onDismiss)
+            .testTag("optical_glass_playback_sheet"),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = c.cardOpaque,
+            border = BorderStroke(1.dp, c.glassHighlight)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(c.border)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Optical Liquid Glass",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = c.text
+                        )
+                        Text(
+                            text = "Customize playback deck blur, frost opacity & specular edge",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.softTint)
+                            .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (performanceModeEnabled) "120Hz PERF" else "${blurInt}dp · ${opacityPercent}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor
+                        )
+                    }
+                }
+
+                // Live Miniature Liquid Glass Playback Control Preview
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    accentColor.copy(alpha = 0.55f),
+                                    secondaryColor.copy(alpha = 0.45f),
+                                    c.bg
+                                )
+                            )
+                        )
+                ) {
+                    if (!artworkPath.isNullOrBlank()) {
+                        val artModel: Any = if (artworkPath.startsWith("http", ignoreCase = true)) {
+                            artworkPath
+                        } else {
+                            File(artworkPath)
+                        }
+                        AsyncImage(
+                            model = artModel,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.68f)
+                                .tewwOpticalBlur(radiusDp = optical.effectiveBlurDp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(c.cardOpaque.copy(alpha = previewAlpha))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (c.isDark) 0.10f else 0.22f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = optical.specularRimAlpha),
+                                        accentColor.copy(alpha = 0.40f),
+                                        c.border
+                                    )
+                                ),
+                                shape = RoundedCornerShape(22.dp)
+                            )
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(accentColor, secondaryColor))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            PlayIcon(tint = c.onAccent, size = 16.dp)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = songTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$songArtist · Live Glass Preview",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Quick Refraction Presets
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val presets = listOf(
+                        Triple("Crystal", 32f, 0.44f),
+                        Triple("Liquid", 18f, 0.72f),
+                        Triple("Deep Frost", 40f, 0.88f),
+                        Triple("Minimal Solid", 0f, 0.94f)
+                    )
+                    presets.forEach { (label, blurPreset, opPreset) ->
+                        val active = !performanceModeEnabled &&
+                            kotlin.math.abs(backdropBlurDp - blurPreset) < 2f &&
+                            kotlin.math.abs(glassOpacity - opPreset) < 0.04f
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) accentColor else c.segmentedBg)
+                                .border(1.dp, if (active) accentColor else c.border, CircleShape)
+                                .clickable {
+                                    if (performanceModeEnabled) onTogglePerformanceMode(false)
+                                    onChangeBackdropBlurDp(blurPreset)
+                                    onChangeGlassOpacity(opPreset)
+                                }
+                                .padding(horizontal = 13.dp, vertical = 8.dp)
+                                .testTag("glass_preset_${label.lowercase().replace(' ', '_')}")
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (active) c.onAccent else c.text
+                            )
+                        }
+                    }
+                }
+
+                // Blur Radius Slider
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Blur Radius",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text
+                        )
+                        Text(
+                            text = if (performanceModeEnabled) "0 dp (Perf Mode)" else "$blurInt dp",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (performanceModeEnabled) c.muted else accentColor
+                        )
+                    }
+                    Slider(
+                        value = backdropBlurDp.coerceIn(0f, 40f),
+                        onValueChange = { onChangeBackdropBlurDp(it.roundToInt().toFloat()) },
+                        valueRange = 0f..40f,
+                        enabled = !performanceModeEnabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = accentColor,
+                            activeTrackColor = accentColor,
+                            inactiveTrackColor = c.segmentedBg
+                        ),
+                        modifier = Modifier.testTag("player_optical_blur_slider")
+                    )
+                }
+
+                // Glass Opacity Slider
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Glass Opacity",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text
+                        )
+                        Text(
+                            text = "$opacityPercent%",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = secondaryColor
+                        )
+                    }
+                    Slider(
+                        value = glassOpacity.coerceIn(0.35f, 0.98f),
+                        onValueChange = { raw ->
+                            val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(0.35f, 0.98f)
+                            onChangeGlassOpacity(snapped)
+                        },
+                        valueRange = 0.35f..0.98f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = secondaryColor,
+                            activeTrackColor = secondaryColor,
+                            inactiveTrackColor = c.segmentedBg
+                        ),
+                        modifier = Modifier.testTag("player_optical_opacity_slider")
+                    )
+                }
+
+                OpticalSwitchRow(
+                    title = "120Hz Performance Mode",
+                    subtitle = "Disables heavy blur shaders for maximum frame rate & battery",
+                    checked = performanceModeEnabled,
+                    onCheckedChange = onTogglePerformanceMode,
+                    tag = "player_optical_perf_switch"
+                )
+
+                EditorialPrimaryButton(
+                    text = "Done",
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}

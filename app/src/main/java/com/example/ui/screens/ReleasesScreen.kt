@@ -305,8 +305,8 @@ fun ReleasesScreen(
             }
         }
 
-        // Built-in v2.8.0 Release Highlights Card
-        item(key = "releases_v280_highlights") {
+        // Built-in v2.9.0 Release Highlights Card
+        item(key = "releases_v290_highlights") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -314,14 +314,14 @@ fun ReleasesScreen(
                     .background(c.card)
                     .border(1.dp, c.accent.copy(alpha = 0.42f), RoundedCornerShape(26.dp))
                     .padding(20.dp)
-                    .testTag("release_v280_notes_card")
+                    .testTag("release_v290_notes_card")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatusPill(label = "v${BuildConfig.VERSION_NAME}", bgColor = c.accent, textColor = c.onAccent)
-                    StatusPill(label = "Flagship Studio", bgColor = c.softTint, textColor = c.accent)
+                    StatusPill(label = "Optical Glass + Lyrics", bgColor = c.softTint, textColor = c.accent)
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -331,10 +331,10 @@ fun ReleasesScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• Optical Liquid Glass Studio: live Backdrop Blur (0–40dp) & Glass Opacity sliders, 120Hz Performance Mode toggle, and 1:1 finger-tracked drag lens navigation\n" +
-                        "• Pro Audio Engine: Adaptive 5/10-band EQ, Loudness Normalization, Per-Device EQ Profiles (Bluetooth, Wired & Speaker), Auto-Play on Headset Connect, A–B Loop bar & 8s Sleep Timer fade-out\n" +
-                        "• Creator Studio: 1080p MP4 Lyric Video Share Studio with real track audio & ETA, interactive Sync LRC Editor, and draggable Floating Mini-Lyrics PiP overlay\n" +
-                        "• 5 Theme-Synced Home Widgets (2x2 Mini, 4x1 Compact, 4x2 Music, 4x2 Lyrics, 4x4 Large) + Smart Library tabs (Albums, Artists, Folders, Multi-Select, A–Z Scroller, BPM Mixes & Missing-File Cleaner)",
+                    text = "• Optical Liquid Glass Playback Controls: live Blur Radius (0–40dp) & Glass Opacity (35–98%) sliders inside Now Playing with Crystal/Liquid/Deep Frost presets, refracted mini-player, and 120Hz Performance Mode\n" +
+                        "• Lyrics Tags & Dedicated Lyrics Tab: every song with synced .lrc or plain lyrics displays a clear LRC/LYRICS pill badge across Library & Up Next, plus a dedicated Lyrics tab for instant filtering\n" +
+                        "• Mood Sound Lab Presets: 1-tap Slowed + Reverb, Super Slowed, Nightcore, Vocal Study, and Original presets combining tempo, pitch, and spatial hall reverb\n" +
+                        "• Includes full Pro Audio Engine (5/10-band EQ, Per-Device Profiles, A–B Loop, 8s Sleep Fade), 1080p MP4 Lyric Video Share Studio, and 5 Theme-Synced Widgets",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted
                 )

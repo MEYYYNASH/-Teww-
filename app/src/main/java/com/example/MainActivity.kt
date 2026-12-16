@@ -1000,6 +1000,10 @@ fun TewwApp(
                     onNudgeAbB = viewModel::nudgeAbB,
                     onToggleAbLoop = viewModel::toggleAbLoop,
                     onClearAbLoop = viewModel::clearAbLoop,
+                    onChangeBackdropBlurDp = viewModel::setBackdropBlurDp,
+                    onChangeGlassOpacity = viewModel::setGlassOpacity,
+                    onTogglePerformanceMode = viewModel::setPerformanceModeEnabled,
+                    onApplyMoodPreset = viewModel::applyMoodSoundPreset,
                     onShowToast = viewModel::showToast
                 )
             }

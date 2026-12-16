@@ -52,6 +52,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -132,6 +133,8 @@ import com.example.ui.components.LyricPosterMakerSheet
 import com.example.ui.components.LyricsEditorDialog
 import com.example.ui.components.LyricsOptionsBottomSheet
 import com.example.ui.components.LyricsWebSearchDialog
+import com.example.ui.components.MoodSoundPreset
+import com.example.ui.components.OpticalGlassPlaybackControlsSheet
 import com.example.ui.components.PauseIcon
 import com.example.ui.components.PlayIcon
 import com.example.ui.components.PlaybackSpeedAndCrossfadeSheet
@@ -154,6 +157,7 @@ import com.example.ui.components.formatDurationMs
 import com.example.ui.components.rememberArtworkGlowPalette
 import com.example.ui.components.resolveSkinPalette
 import com.example.ui.theme.GlassThemeId
+import com.example.ui.theme.LocalOpticalGlassConfig
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.LyricsAnimationStyle
 import com.example.ui.theme.PlayerSkinId
@@ -224,10 +228,18 @@ fun NowPlayingSheet(
     onNudgeAbB: (Long) -> Unit = {},
     onToggleAbLoop: () -> Unit = {},
     onClearAbLoop: () -> Unit = {},
+    onChangeBackdropBlurDp: (Float) -> Unit = {},
+    onChangeGlassOpacity: (Float) -> Unit = {},
+    onTogglePerformanceMode: (Boolean) -> Unit = {},
+    onApplyMoodPreset: (MoodSoundPreset) -> Unit = { preset ->
+        onSelectSpeed(preset.speed)
+        onSelectPitch(preset.pitch)
+    },
     onShowToast: (String) -> Unit = {}
 ) {
     val song = playbackState.currentSong ?: return
     val c = LocalTewwColors.current
+    val optical = LocalOpticalGlassConfig.current
     val view = LocalView.current
 
     val skin = preferences.playerSkin
@@ -240,6 +252,7 @@ fun NowPlayingSheet(
     var showEqSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showSkinPicker by remember { mutableStateOf(false) }
+    var showOpticalGlassSheet by remember { mutableStateOf(false) }
     var showOutputSwitcher by remember { mutableStateOf(false) }
     var showToolsDrawer by remember { mutableStateOf(false) }
     var showSyncLrcEditor by remember { mutableStateOf(false) }
@@ -306,6 +319,7 @@ fun NowPlayingSheet(
         when {
             showSyncLrcEditor -> showSyncLrcEditor = false
             showLyricPosterSheet -> showLyricPosterSheet = false
+            showOpticalGlassSheet -> showOpticalGlassSheet = false
             showSkinPicker -> showSkinPicker = false
             showOutputSwitcher -> showOutputSwitcher = false
             showLyricsSearchDialog -> showLyricsSearchDialog = false
@@ -341,7 +355,8 @@ fun NowPlayingSheet(
         c = c,
         dynPrimary = glowPalette.primaryGlow,
         dynSecondary = glowPalette.secondaryGlow,
-        dynOnPrimary = glowPalette.onGlow
+        dynOnPrimary = glowPalette.onGlow,
+        glassOpacity = preferences.glassOpacity
     )
 
     val auraTransition = rememberInfiniteTransition(label = "auraLiving")
@@ -872,7 +887,23 @@ fun NowPlayingSheet(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(
                                             modifier = Modifier
-                                                .size(44.dp)
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .clickable { showOpticalGlassSheet = true }
+                                                .testTag("player_glass_controls_button")
+                                                .semantics { role = Role.Button; contentDescription = "Optical Liquid Glass sliders" },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.BlurOn,
+                                                contentDescription = "Optical Liquid Glass",
+                                                tint = skinPal.accent,
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
                                                 .clip(CircleShape)
                                                 .clickable { showSkinPicker = true }
                                                 .testTag("player_skin_picker_button")
@@ -883,7 +914,7 @@ fun NowPlayingSheet(
                                         }
                                         Box(
                                             modifier = Modifier
-                                                .size(44.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
                                                 .clickable { showQueueSheet = true }
                                                 .testTag("player_queue_button")
@@ -1071,6 +1102,64 @@ fun NowPlayingSheet(
 
                             Spacer(modifier = Modifier.height(6.dp))
 
+                            // Optical Liquid Glass Playback Control Deck (Scrubber + Transport + Utility Pills)
+                            val timerActive = sleepTimerEndOfTrack || sleepTimerSeconds != null
+                            val timerLabel = when {
+                                sleepTimerEndOfTrack -> "End"
+                                sleepTimerSeconds != null -> {
+                                    val m = sleepTimerSeconds / 60
+                                    val s = sleepTimerSeconds % 60
+                                    "$m:${s.toString().padStart(2, '0')}"
+                                }
+                                else -> "Sleep"
+                            }
+                            val useOpticalDeck = skin != PlayerSkinId.POP_STICKER && skin != PlayerSkinId.EDITORIAL_MONO
+                            val deckAlpha = optical.controlSurfaceAlpha(skinPal.isDarkCanvas, strong = false)
+                            val deckBaseColor = if (skinPal.isDarkCanvas) {
+                                Color(0xFF101320).copy(alpha = deckAlpha)
+                            } else {
+                                c.cardOpaque.copy(alpha = deckAlpha)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (useOpticalDeck) {
+                                            Modifier
+                                                .clip(RoundedCornerShape(28.dp))
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(
+                                                            deckBaseColor,
+                                                            deckBaseColor.copy(alpha = (deckAlpha * 0.88f).coerceIn(0.22f, 0.94f))
+                                                        )
+                                                    )
+                                                )
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(
+                                                            Color.White.copy(alpha = if (skinPal.isDarkCanvas) 0.08f else 0.22f),
+                                                            Color.Transparent
+                                                        )
+                                                    )
+                                                )
+                                                .border(
+                                                    width = 1.dp,
+                                                    brush = Brush.verticalGradient(
+                                                        listOf(
+                                                            Color.White.copy(alpha = optical.specularRimAlpha),
+                                                            skinPal.accent.copy(alpha = 0.28f),
+                                                            skinPal.pillBorder
+                                                        )
+                                                    ),
+                                                    shape = RoundedCornerShape(28.dp)
+                                                )
+                                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            ) {
                             if (preferences.visualizerEnabled) {
                                 LiveSpectrumVisualizer(
                                     spectrumFrame = spectrumFrame,
@@ -1221,16 +1310,6 @@ fun NowPlayingSheet(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             // Prioritized Utility Pills Row: Output | EQ | Queue | Tools
-                            val timerActive = sleepTimerEndOfTrack || sleepTimerSeconds != null
-                            val timerLabel = when {
-                                sleepTimerEndOfTrack -> "End"
-                                sleepTimerSeconds != null -> {
-                                    val m = sleepTimerSeconds / 60
-                                    val s = sleepTimerSeconds % 60
-                                    "$m:${s.toString().padStart(2, '0')}"
-                                }
-                                else -> "Sleep"
-                            }
                             val routeLabel = when (activeDeviceRoute) {
                                 AudioDeviceRoute.BLUETOOTH -> "BT Audio"
                                 AudioDeviceRoute.WIRED -> "Wired"
@@ -1314,6 +1393,7 @@ fun NowPlayingSheet(
                                     testTag = "player_tools_button"
                                 )
                             }
+                            }
 
                             AnimatedVisibility(
                                 visible = showToolsDrawer,
@@ -1366,6 +1446,22 @@ fun NowPlayingSheet(
                                             },
                                             onClick = { showTimerDialog = true },
                                             testTag = "player_timer_button"
+                                        )
+                                        SkinToolPill(
+                                            label = "Glass FX",
+                                            active = !preferences.performanceModeEnabled,
+                                            skin = skin,
+                                            skinPal = skinPal,
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.BlurOn,
+                                                    contentDescription = null,
+                                                    tint = skinPal.accent,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            },
+                                            onClick = { showOpticalGlassSheet = true },
+                                            testTag = "player_glass_fx_pill"
                                         )
                                     }
 
@@ -1638,16 +1734,35 @@ fun NowPlayingSheet(
                 )
             }
 
+            if (showOpticalGlassSheet) {
+                OpticalGlassPlaybackControlsSheet(
+                    songTitle = song.title,
+                    songArtist = song.artist,
+                    artworkPath = song.artworkPath,
+                    accentColor = skinPal.accent,
+                    secondaryColor = skinPal.secondary,
+                    backdropBlurDp = preferences.backdropBlurDp,
+                    glassOpacity = preferences.glassOpacity,
+                    performanceModeEnabled = preferences.performanceModeEnabled,
+                    onChangeBackdropBlurDp = onChangeBackdropBlurDp,
+                    onChangeGlassOpacity = onChangeGlassOpacity,
+                    onTogglePerformanceMode = onTogglePerformanceMode,
+                    onDismiss = { showOpticalGlassSheet = false }
+                )
+            }
+
             if (showSpeedSheet) {
                 PlaybackSpeedAndCrossfadeSheet(
                     playbackSpeed = playbackState.playbackSpeed,
                     playbackPitch = playbackState.playbackPitch,
                     crossfadeSeconds = crossfadeSeconds,
                     gaplessPlayback = gaplessPlayback,
+                    reverbPreset = eqSettings.reverbPreset,
                     onSelectSpeed = onSelectSpeed,
                     onSelectPitch = onSelectPitch,
                     onSelectCrossfadeSeconds = onSelectCrossfadeSeconds,
                     onToggleGapless = onToggleGapless,
+                    onApplyMoodPreset = onApplyMoodPreset,
                     onDismiss = { showSpeedSheet = false }
                 )
             }

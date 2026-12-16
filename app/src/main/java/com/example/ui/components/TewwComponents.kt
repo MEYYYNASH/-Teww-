@@ -102,12 +102,15 @@ import coil.compose.AsyncImage
 import com.example.playback.AudioSpectrumFrame
 import com.example.playback.PlaybackUiState
 import com.example.ui.TewwTab
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.theme.LocalOpticalGlassConfig
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.NavBarStyle
 import com.example.ui.theme.NavDensity
 import com.example.ui.theme.NavHighlightStyle
 import com.example.ui.theme.NavLabelMode
 import com.example.ui.theme.coverGradientForHue
+import com.example.ui.theme.tewwOpticalBlur
 import com.example.ui.theme.titleStyleForText
 import java.io.File
 import kotlin.math.abs
@@ -160,6 +163,7 @@ fun FloatingPillNavBar(
     modifier: Modifier = Modifier
 ) {
     val c = LocalTewwColors.current
+    val optical = LocalOpticalGlassConfig.current
     val activeAccent by animateColorAsState(
         targetValue = dynamicAccent ?: c.accent,
         animationSpec = tween(550, easing = FastOutSlowInEasing),
@@ -176,11 +180,13 @@ fun FloatingPillNavBar(
         NavLabelMode.AUTO -> navBarStyle == NavBarStyle.CLASSIC_PILL
     }
 
-    val dockFillTop = c.cardOpaque.copy(alpha = if (c.isDark) 0.94f else 0.97f)
-    val dockFillBottom = c.cardOpaque.copy(alpha = if (c.isDark) 0.90f else 0.94f)
-    val dockBorderBrush = Brush.linearGradient(
+    val dockBaseAlpha = optical.controlSurfaceAlpha(c.isDark, strong = true)
+    val dockFillTop = c.cardOpaque.copy(alpha = dockBaseAlpha)
+    val dockFillBottom = c.cardOpaque.copy(alpha = (dockBaseAlpha - 0.06f).coerceIn(0.32f, 0.96f))
+    val specularAlpha = optical.specularRimAlpha
+    val dockBorderBrush = Brush.verticalGradient(
         colors = listOf(
-            c.glassHighlight,
+            Color.White.copy(alpha = if (c.isDark) specularAlpha * 0.85f else specularAlpha),
             activeAccent.copy(alpha = if (c.isDark) 0.28f else 0.20f),
             c.border
         )
@@ -681,10 +687,13 @@ fun FloatingMiniPlayer(
 ) {
     val song = playbackState.currentSong ?: return
     val c = LocalTewwColors.current
+    val optical = LocalOpticalGlassConfig.current
     val density = LocalDensity.current
     val primaryGlow = dynamicPalette?.primaryGlow ?: c.accent
     val secondaryGlow = dynamicPalette?.secondaryGlow ?: c.accentSecondary
     val onGlow = dynamicPalette?.onGlow ?: c.onAccent
+    val miniGlassAlpha = optical.controlSurfaceAlpha(c.isDark, strong = true)
+    val miniBlurDp = (optical.effectiveBlurDp * 0.9f).coerceIn(0f, 40f)
 
     val totalMs = playbackState.durationMs.coerceAtLeast(song.durationMs).coerceAtLeast(1L)
     val rawProgress = (playbackState.positionMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
@@ -765,12 +774,12 @@ fun FloatingMiniPlayer(
             )
         }
 
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(66.dp)
                 .shadow(
-                    elevation = if (c.isDark) 20.dp else 14.dp,
+                    elevation = if (optical.performanceMode) 10.dp else if (c.isDark) 20.dp else 14.dp,
                     shape = CircleShape,
                     ambientColor = primaryGlow.copy(alpha = if (c.isDark) 0.44f else 0.25f),
                     spotColor = primaryGlow.copy(alpha = if (c.isDark) 0.34f else 0.16f)
@@ -779,96 +788,133 @@ fun FloatingMiniPlayer(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            c.cardOpaque.copy(alpha = if (c.isDark) 0.96f else 0.98f),
-                            c.cardOpaque.copy(alpha = if (c.isDark) 0.93f else 0.96f)
+                            c.cardOpaque.copy(alpha = miniGlassAlpha),
+                            c.cardOpaque.copy(alpha = (miniGlassAlpha - 0.05f).coerceIn(0.32f, 0.96f))
                         )
                     )
                 )
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            primaryGlow.copy(alpha = (if (c.isDark) 0.22f else 0.13f) + pullUpFraction * 0.10f),
-                            secondaryGlow.copy(alpha = if (c.isDark) 0.10f else 0.06f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            primaryGlow.copy(alpha = (if (c.isDark) 0.55f else 0.42f) + pullUpFraction * 0.30f),
-                            c.glassHighlight,
-                            c.border
-                        )
-                    ),
-                    shape = CircleShape
-                )
-                .pointerInput(song.id) {
-                    detectDragGestures(
-                        onDragStart = {
-                            gestureAxis = 0
-                            rawDragX = 0f
-                            rawDragY = 0f
-                        },
-                        onDragEnd = {
-                            when (gestureAxis) {
-                                2 -> {
-                                    if (rawDragY < -expandThresholdPx) {
-                                        onOpenNowPlaying()
-                                    }
-                                }
-                                1 -> {
-                                    when {
-                                        rawDragX < -swipeThresholdPx -> {
-                                            lastTrackDirection = 1
-                                            onNextTrack()
-                                        }
-                                        rawDragX > swipeThresholdPx -> {
-                                            lastTrackDirection = -1
-                                            onPreviousTrack()
-                                        }
-                                    }
-                                }
-                            }
-                            gestureAxis = 0
-                            rawDragX = 0f
-                            rawDragY = 0f
-                        },
-                        onDragCancel = {
-                            gestureAxis = 0
-                            rawDragX = 0f
-                            rawDragY = 0f
-                        },
-                        onDrag = { change, dragAmount ->
-                            if (gestureAxis == 0) {
-                                val nextX = rawDragX + dragAmount.x
-                                val nextY = rawDragY + dragAmount.y
-                                if (abs(nextX) > 10f || abs(nextY) > 10f) {
-                                    gestureAxis = if (abs(nextX) >= abs(nextY)) 1 else 2
-                                }
-                            }
-                            change.consume()
-                            when (gestureAxis) {
-                                1 -> {
-                                    rawDragX = (rawDragX + dragAmount.x).coerceIn(-swipeThresholdPx * 1.4f, swipeThresholdPx * 1.4f)
-                                }
-                                2 -> {
-                                    rawDragY = (rawDragY + dragAmount.y).coerceIn(-expandThresholdPx * 1.6f, 12f)
-                                }
-                                else -> {
-                                    rawDragX += dragAmount.x
-                                    rawDragY += dragAmount.y
-                                }
-                            }
-                        }
-                    )
-                }
-                .clickable(onClick = onOpenNowPlaying)
-                .padding(start = 8.dp, end = 8.dp)
-                .testTag("mini_player_bar"),
-            verticalAlignment = Alignment.CenterVertically
         ) {
+            if (!optical.performanceMode && !song.artworkPath.isNullOrBlank()) {
+                val artModel: Any = if (song.artworkPath.startsWith("http", ignoreCase = true)) {
+                    song.artworkPath
+                } else {
+                    File(song.artworkPath)
+                }
+                AsyncImage(
+                    model = artModel,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(if (c.isDark) 0.26f else 0.18f)
+                        .tewwOpticalBlur(radiusDp = miniBlurDp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                c.cardOpaque.copy(alpha = (miniGlassAlpha * 0.92f).coerceIn(0.28f, 0.95f)),
+                                c.cardOpaque.copy(alpha = (miniGlassAlpha * 0.84f).coerceIn(0.24f, 0.92f))
+                            )
+                        )
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (c.isDark) 0.09f else 0.20f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                primaryGlow.copy(alpha = (if (c.isDark) 0.22f else 0.13f) + pullUpFraction * 0.10f),
+                                secondaryGlow.copy(alpha = if (c.isDark) 0.10f else 0.06f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                primaryGlow.copy(alpha = (if (c.isDark) 0.55f else 0.42f) + pullUpFraction * 0.30f),
+                                Color.White.copy(alpha = optical.specularRimAlpha),
+                                c.border
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+                    .pointerInput(song.id) {
+                        detectDragGestures(
+                            onDragStart = {
+                                gestureAxis = 0
+                                rawDragX = 0f
+                                rawDragY = 0f
+                            },
+                            onDragEnd = {
+                                when (gestureAxis) {
+                                    2 -> {
+                                        if (rawDragY < -expandThresholdPx) {
+                                            onOpenNowPlaying()
+                                        }
+                                    }
+                                    1 -> {
+                                        when {
+                                            rawDragX < -swipeThresholdPx -> {
+                                                lastTrackDirection = 1
+                                                onNextTrack()
+                                            }
+                                            rawDragX > swipeThresholdPx -> {
+                                                lastTrackDirection = -1
+                                                onPreviousTrack()
+                                            }
+                                        }
+                                    }
+                                }
+                                gestureAxis = 0
+                                rawDragX = 0f
+                                rawDragY = 0f
+                            },
+                            onDragCancel = {
+                                gestureAxis = 0
+                                rawDragX = 0f
+                                rawDragY = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                if (gestureAxis == 0) {
+                                    val nextX = rawDragX + dragAmount.x
+                                    val nextY = rawDragY + dragAmount.y
+                                    if (abs(nextX) > 10f || abs(nextY) > 10f) {
+                                        gestureAxis = if (abs(nextX) >= abs(nextY)) 1 else 2
+                                    }
+                                }
+                                change.consume()
+                                when (gestureAxis) {
+                                    1 -> {
+                                        rawDragX = (rawDragX + dragAmount.x).coerceIn(-swipeThresholdPx * 1.4f, swipeThresholdPx * 1.4f)
+                                    }
+                                    2 -> {
+                                        rawDragY = (rawDragY + dragAmount.y).coerceIn(-expandThresholdPx * 1.6f, 12f)
+                                    }
+                                    else -> {
+                                        rawDragX += dragAmount.x
+                                        rawDragY += dragAmount.y
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    .clickable(onClick = onOpenNowPlaying)
+                    .padding(start = 8.dp, end = 6.dp)
+                    .testTag("mini_player_bar"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             // Directional swipe hint pill on left side when dragging right (Previous)
             if (animDragX > 14f) {
                 Box(
@@ -1027,10 +1073,10 @@ fun FloatingMiniPlayer(
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            // Dynamic music-themed Play / Pause button
+            // Dynamic music-themed Play / Pause button (48dp interactive target)
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onTogglePlayPause)
                     .testTag("mini_player_play_pause")
@@ -1059,10 +1105,10 @@ fun FloatingMiniPlayer(
                 }
             }
 
-            // Skip Next button
+            // Skip Next button (48dp interactive target)
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable {
                         lastTrackDirection = 1
@@ -1076,6 +1122,7 @@ fun FloatingMiniPlayer(
                 contentAlignment = Alignment.Center
             ) {
                 SkipNextIcon(tint = c.text.copy(alpha = 0.85f), size = 19.dp)
+            }
             }
         }
     }

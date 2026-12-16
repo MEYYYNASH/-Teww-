@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.LyricsParser
 import com.example.data.TracklistParser
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistItemEntity
@@ -216,6 +217,13 @@ fun LibraryScreen(
 
     val displayedSongs = remember(songs, searchQuery, sortOrder) { filterAndSort(songs) }
     val displayedLiked = remember(likedSongs, searchQuery, sortOrder) { filterAndSort(likedSongs) }
+    val allLyricsSongs = remember(songs) { songs.filter { !it.lyricsText.isNullOrBlank() } }
+    val displayedLyricsSongs = remember(allLyricsSongs, searchQuery, sortOrder) {
+        filterAndSort(allLyricsSongs)
+    }
+    val syncedLyricsCount = remember(allLyricsSongs) {
+        allLyricsSongs.count { LyricsParser.hasSyncedTimestamps(it.lyricsText) }
+    }
     val displayedRecent = remember(recentlyPlayed, searchQuery) {
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) recentlyPlayed else recentlyPlayed.filter {
@@ -289,16 +297,19 @@ fun LibraryScreen(
     val activeFastScrollList = when (subTab) {
         LibrarySubTab.ALL -> displayedSongs
         LibrarySubTab.LIKED -> displayedLiked
+        LibrarySubTab.LYRICS -> displayedLyricsSongs
         else -> emptyList()
     }
-    val showFastScroller = (subTab == LibrarySubTab.ALL || subTab == LibrarySubTab.LIKED) &&
+    val showFastScroller = (subTab == LibrarySubTab.ALL || subTab == LibrarySubTab.LIKED || subTab == LibrarySubTab.LYRICS) &&
         (sortOrder == LibrarySortOrder.TITLE || sortOrder == LibrarySortOrder.ARTIST) &&
         activeFastScrollList.size > 8 &&
         !multiSelectMode
 
-    val fastScrollIndexMap = remember(activeFastScrollList, sortOrder) {
+    val fastScrollIndexMap = remember(activeFastScrollList, sortOrder, subTab, duplicateCount, missingFileCount) {
         val map = linkedMapOf<String, Int>()
-        val headerOffset = 1 + if (subTab == LibrarySubTab.ALL && (duplicateCount > 0 || missingFileCount > 0)) 1 else 0
+        val headerOffset = 1 +
+            (if (subTab == LibrarySubTab.ALL && (duplicateCount > 0 || missingFileCount > 0)) 1 else 0) +
+            (if (subTab == LibrarySubTab.LYRICS && displayedLyricsSongs.isNotEmpty()) 1 else 0)
         activeFastScrollList.forEachIndexed { idx, song ->
             val targetText = if (sortOrder == LibrarySortOrder.ARTIST) song.artist else song.title
             val ch = targetText.trim().firstOrNull()?.uppercaseChar()
@@ -415,11 +426,12 @@ fun LibraryScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Scrollable 7-Tab Smart Library Chip Rail
+                    // Scrollable 8-Tab Smart Library Chip Rail
                     val tabItems = listOf(
                         LibrarySubTab.ALL to "Songs",
                         LibrarySubTab.LIKED to "Favorites",
                         LibrarySubTab.RECENT to "Recent",
+                        LibrarySubTab.LYRICS to if (allLyricsSongs.isNotEmpty()) "Lyrics (${allLyricsSongs.size})" else "Lyrics",
                         LibrarySubTab.ALBUMS to "Albums",
                         LibrarySubTab.ARTISTS to "Artists",
                         LibrarySubTab.FOLDERS to "Folders",
@@ -466,7 +478,7 @@ fun LibraryScreen(
                         )
                     }
 
-                    if ((subTab == LibrarySubTab.ALL || subTab == LibrarySubTab.LIKED) && songs.size > 1) {
+                    if ((subTab == LibrarySubTab.ALL || subTab == LibrarySubTab.LIKED || subTab == LibrarySubTab.LYRICS) && songs.size > 1) {
                         Spacer(modifier = Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(LibrarySortOrder.entries, key = { it.name }) { order ->
@@ -626,6 +638,69 @@ fun LibraryScreen(
                             SelectableSongRowWrapper(
                                 song = song,
                                 queueContext = displayedRecent,
+                                isCurrent = currentSongId == song.id,
+                                multiSelectMode = multiSelectMode,
+                                isSelected = song.id in selectedSongIds,
+                                onToggleSelect = {
+                                    selectedSongIds = if (song.id in selectedSongIds) {
+                                        selectedSongIds - song.id
+                                    } else {
+                                        selectedSongIds + song.id
+                                    }
+                                },
+                                onPlayFromQueue = onPlayFromQueue,
+                                onToggleLike = onToggleLike,
+                                onRequestAddToList = onRequestAddToList,
+                                onRequestEditMetadata = onRequestEditMetadata,
+                                onRequestRemoveSong = onRequestRemoveSong
+                            )
+                        }
+                    }
+                }
+
+                LibrarySubTab.LYRICS -> {
+                    if (displayedLyricsSongs.isEmpty()) {
+                        item(key = "library_empty_lyrics") {
+                            LibraryEmptyStateCard(
+                                icon = { ListIcon(tint = c.accent, size = 26.dp) },
+                                heading = if (allLyricsSongs.isEmpty()) "No saved lyrics yet" else "No matching lyric tracks",
+                                body = if (allLyricsSongs.isEmpty()) {
+                                    "Songs with synced .lrc timestamps or embedded lyrics are tagged automatically so you can find them right here."
+                                } else {
+                                    "No tracks with lyrics matched \"$searchQuery\"."
+                                },
+                                footnote = "Open any track → Lyrics tab or Tools → Sync LRC to fetch or tap-sync lyrics."
+                            )
+                        }
+                    } else {
+                        item(key = "library_lyrics_summary") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(c.softTint)
+                                    .border(1.dp, c.accent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("library_lyrics_summary_banner"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${allLyricsSongs.size} tracks with lyrics · $syncedLyricsCount synced .lrc",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = c.text
+                                )
+                                Text(
+                                    text = "LRC READY",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = c.accent
+                                )
+                            }
+                        }
+                        items(displayedLyricsSongs, key = { "lyr_${it.id}" }) { song ->
+                            SelectableSongRowWrapper(
+                                song = song,
+                                queueContext = displayedLyricsSongs,
                                 isCurrent = currentSongId == song.id,
                                 multiSelectMode = multiSelectMode,
                                 isSelected = song.id in selectedSongIds,

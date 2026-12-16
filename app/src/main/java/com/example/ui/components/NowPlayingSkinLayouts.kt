@@ -70,10 +70,12 @@ import com.example.data.local.SongEntity
 import com.example.playback.AudioSpectrumFrame
 import com.example.playback.PlaybackUiState
 import com.example.ui.theme.KhmerFontOption
+import com.example.ui.theme.LocalOpticalGlassConfig
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.LyricsAnimationStyle
 import com.example.ui.theme.PlayerSkinId
 import com.example.ui.theme.TewwExtendedColors
+import com.example.ui.theme.tewwOpticalBlur
 import com.example.ui.theme.titleStyleForText
 import java.io.File
 
@@ -96,68 +98,73 @@ fun resolveSkinPalette(
     c: TewwExtendedColors,
     dynPrimary: Color,
     dynSecondary: Color,
-    dynOnPrimary: Color
-): SkinSurfacePalette = when (skin) {
-    PlayerSkinId.CLASSIC_GLASS -> SkinSurfacePalette(
-        bgTop = dynPrimary.copy(alpha = if (c.isDark) 0.42f else 0.28f),
-        bgBottom = c.bg,
-        textPrimary = c.text,
-        textMuted = c.muted,
-        accent = dynPrimary,
-        secondary = dynSecondary,
-        onAccent = dynOnPrimary,
-        pillBg = c.cardOpaque.copy(alpha = if (c.isDark) 0.52f else 0.78f),
-        pillBorder = c.glassHighlight,
-        isDarkCanvas = c.isDark
-    )
-    PlayerSkinId.POP_STICKER -> SkinSurfacePalette(
-        bgTop = Color(0xFFFBF6EA), // Paper cream
-        bgBottom = Color(0xFFDDD3FF), // Soft lilac
-        textPrimary = Color(0xFF14121F),
-        textMuted = Color(0xFF47415C),
-        accent = Color(0xFFD8FF48), // Neon lime sticker
-        secondary = Color(0xFFFF79B0),
-        onAccent = Color(0xFF14121F),
-        pillBg = Color(0xFFFBF6EA),
-        pillBorder = Color(0xFF14121F),
-        isDarkCanvas = false
-    )
-    PlayerSkinId.FULL_BLEED -> SkinSurfacePalette(
-        bgTop = dynPrimary.copy(alpha = 0.65f),
-        bgBottom = Color(0xFF07080D),
-        textPrimary = Color.White,
-        textMuted = Color.White.copy(alpha = 0.72f),
-        accent = dynPrimary,
-        secondary = dynSecondary,
-        onAccent = dynOnPrimary,
-        pillBg = Color(0x5510121C),
-        pillBorder = Color.White.copy(alpha = 0.28f),
-        isDarkCanvas = true
-    )
-    PlayerSkinId.ARC_HALO -> SkinSurfacePalette(
-        bgTop = Color(0xFF0D0B1A),
-        bgBottom = Color(0xFF05050A),
-        textPrimary = Color(0xFFF8FAFF),
-        textMuted = Color(0xFFB4B9D4),
-        accent = dynPrimary,
-        secondary = dynSecondary,
-        onAccent = dynOnPrimary,
-        pillBg = Color(0x5A16182A),
-        pillBorder = dynPrimary.copy(alpha = 0.48f),
-        isDarkCanvas = true
-    )
-    PlayerSkinId.VINYL_ANALOG -> SkinSurfacePalette(
-        bgTop = Color(0xFF1A140D), // Warm studio obsidian
-        bgBottom = Color(0xFF090705),
-        textPrimary = Color(0xFFFFF5E1),
-        textMuted = Color(0xFFC2AF8E),
-        accent = Color(0xFFE5C06E), // Brushed gold
-        secondary = Color(0xFFB5893D),
-        onAccent = Color(0xFF161006),
-        pillBg = Color(0x88211A11),
-        pillBorder = Color(0x66E5C06E),
-        isDarkCanvas = true
-    )
+    dynOnPrimary: Color,
+    glassOpacity: Float = 0.72f
+): SkinSurfacePalette {
+    val opRatio = ((glassOpacity.coerceIn(0.35f, 0.98f) - 0.35f) / 0.63f).coerceIn(0f, 1f)
+    return when (skin) {
+        PlayerSkinId.CLASSIC_GLASS -> SkinSurfacePalette(
+            bgTop = dynPrimary.copy(alpha = if (c.isDark) 0.42f else 0.28f),
+            bgBottom = c.bg,
+            textPrimary = c.text,
+            textMuted = c.muted,
+            accent = dynPrimary,
+            secondary = dynSecondary,
+            onAccent = dynOnPrimary,
+            pillBg = c.cardOpaque.copy(
+                alpha = if (c.isDark) (0.28f + 0.56f * opRatio) else (0.48f + 0.44f * opRatio)
+            ),
+            pillBorder = c.glassHighlight,
+            isDarkCanvas = c.isDark
+        )
+        PlayerSkinId.POP_STICKER -> SkinSurfacePalette(
+            bgTop = Color(0xFFFBF6EA), // Paper cream
+            bgBottom = Color(0xFFDDD3FF), // Soft lilac
+            textPrimary = Color(0xFF14121F),
+            textMuted = Color(0xFF47415C),
+            accent = Color(0xFFD8FF48), // Neon lime sticker
+            secondary = Color(0xFFFF79B0),
+            onAccent = Color(0xFF14121F),
+            pillBg = Color(0xFFFBF6EA),
+            pillBorder = Color(0xFF14121F),
+            isDarkCanvas = false
+        )
+        PlayerSkinId.FULL_BLEED -> SkinSurfacePalette(
+            bgTop = dynPrimary.copy(alpha = 0.65f),
+            bgBottom = Color(0xFF07080D),
+            textPrimary = Color.White,
+            textMuted = Color.White.copy(alpha = 0.72f),
+            accent = dynPrimary,
+            secondary = dynSecondary,
+            onAccent = dynOnPrimary,
+            pillBg = Color(0xFF10121C).copy(alpha = 0.22f + 0.48f * opRatio),
+            pillBorder = Color.White.copy(alpha = 0.28f),
+            isDarkCanvas = true
+        )
+        PlayerSkinId.ARC_HALO -> SkinSurfacePalette(
+            bgTop = Color(0xFF0D0B1A),
+            bgBottom = Color(0xFF05050A),
+            textPrimary = Color(0xFFF8FAFF),
+            textMuted = Color(0xFFB4B9D4),
+            accent = dynPrimary,
+            secondary = dynSecondary,
+            onAccent = dynOnPrimary,
+            pillBg = Color(0xFF16182A).copy(alpha = 0.25f + 0.50f * opRatio),
+            pillBorder = dynPrimary.copy(alpha = 0.48f),
+            isDarkCanvas = true
+        )
+        PlayerSkinId.VINYL_ANALOG -> SkinSurfacePalette(
+            bgTop = Color(0xFF1A140D), // Warm studio obsidian
+            bgBottom = Color(0xFF090705),
+            textPrimary = Color(0xFFFFF5E1),
+            textMuted = Color(0xFFC2AF8E),
+            accent = Color(0xFFE5C06E), // Brushed gold
+            secondary = Color(0xFFB5893D),
+            onAccent = Color(0xFF161006),
+            pillBg = Color(0xFF211A11).copy(alpha = 0.34f + 0.50f * opRatio),
+            pillBorder = Color(0x66E5C06E),
+            isDarkCanvas = true
+        )
     PlayerSkinId.EDITORIAL_MONO -> {
         val darkMono = c.isDark
         SkinSurfacePalette(
@@ -173,6 +180,7 @@ fun resolveSkinPalette(
             isDarkCanvas = darkMono
         )
     }
+    }
 }
 
 /**
@@ -186,6 +194,7 @@ fun SkinBackdropLayer(
     auraPhase: Float,
     modifier: Modifier = Modifier
 ) {
+    val optical = LocalOpticalGlassConfig.current
     Box(modifier = modifier.fillMaxSize()) {
         when (skin) {
             PlayerSkinId.CLASSIC_GLASS -> {
@@ -203,8 +212,8 @@ fun SkinBackdropLayer(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .alpha(if (skinPal.isDarkCanvas) 0.42f else 0.24f)
-                            .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(40.dp) else Modifier)
+                            .alpha(if (skinPal.isDarkCanvas) 0.44f else 0.26f)
+                            .tewwOpticalBlur(radiusDp = (optical.effectiveBlurDp * 1.35f).coerceIn(0f, 40f))
                     )
                 }
                 Box(

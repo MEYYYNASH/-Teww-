@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.example.data.LyricsParser
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.SongEntity
 import com.example.ui.theme.LocalTewwColors
@@ -149,6 +150,22 @@ fun EditorialSongRow(
                                 text = song.formatLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.muted
+                            )
+                        }
+                    }
+                    LyricsParser.lyricsTagLabel(song.lyricsText)?.let { lyricsTag ->
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.softTint)
+                                .border(1.dp, c.accent.copy(alpha = 0.45f), CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .testTag("song_lyrics_tag_${song.id}")
+                        ) {
+                            Text(
+                                text = lyricsTag,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.accent
                             )
                         }
                     }
@@ -1017,6 +1034,21 @@ fun QueueBottomSheet(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = c.accentSecondary
                                         )
+                                    }
+                                    LyricsParser.lyricsTagLabel(item.lyricsText)?.let { lyricsTag ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(c.softTint)
+                                                .border(1.dp, c.accent.copy(alpha = 0.4f), CircleShape)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = lyricsTag,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = c.accent
+                                            )
+                                        }
                                     }
                                 }
                             }

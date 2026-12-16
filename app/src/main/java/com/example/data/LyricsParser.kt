@@ -32,6 +32,16 @@ object LyricsParser {
     private val OFFSET_TAG_REGEX = Regex("^\\[offset:\\s*([+-]?\\d+)\\s*]$", RegexOption.IGNORE_CASE)
     private val META_TAG_REGEX = Regex("^\\[(?:ti|ar|al|by|offset|re|ve|length|au):.*]$", RegexOption.IGNORE_CASE)
 
+    fun hasSyncedTimestamps(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return TIMESTAMP_REGEX.containsMatchIn(raw)
+    }
+
+    fun lyricsTagLabel(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        return if (hasSyncedTimestamps(raw)) "LRC" else "LYRICS"
+    }
+
     fun parse(raw: String?): ParsedLyrics {
         if (raw.isNullOrBlank()) return ParsedLyrics(emptyList(), isSynced = false)
 

@@ -29,6 +29,8 @@ import com.example.playback.PlaybackService
 import com.example.playback.REVERB_PRESET_OPTIONS
 import com.example.playback.SpectrumFftMath
 import com.example.playback.TewwAudioEffectsEngine
+import com.example.ui.LibrarySubTab
+import com.example.ui.components.MoodSoundPreset
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
@@ -36,6 +38,7 @@ import com.example.ui.theme.NavBarStyle
 import com.example.ui.theme.NavDensity
 import com.example.ui.theme.NavHighlightStyle
 import com.example.ui.theme.NavLabelMode
+import com.example.ui.theme.OpticalGlassConfig
 import com.example.ui.theme.PlayerSkinId
 import com.example.ui.theme.containsKhmerScript
 import com.example.ui.theme.paletteForTheme
@@ -631,5 +634,33 @@ class ExampleUnitTest {
         assertEquals("Dec 2026", summary.monthlyRecaps.first().monthLabel)
         assertEquals(2, summary.monthlyRecaps.first().activeDays)
         assertEquals(900L, summary.monthlyRecaps.first().totalSeconds)
+    }
+
+    @Test
+    fun opticalGlassConfigLyricsTagsMoodPresetsAndLyricsTabWork() {
+        val crystal = OpticalGlassConfig(backdropBlurDp = 28f, glassOpacity = 0.45f, performanceMode = false)
+        assertEquals(28f, crystal.effectiveBlurDp, 0.01f)
+        val perf = crystal.copy(performanceMode = true)
+        assertEquals(0f, perf.effectiveBlurDp, 0.01f)
+        assertTrue(crystal.specularRimAlpha > 0.2f)
+        assertTrue(
+            crystal.controlSurfaceAlpha(isDark = true, strong = false) <
+                OpticalGlassConfig(glassOpacity = 0.95f).controlSurfaceAlpha(isDark = true, strong = false)
+        )
+
+        assertNull(LyricsParser.lyricsTagLabel(null))
+        assertNull(LyricsParser.lyricsTagLabel("   "))
+        assertEquals("LRC", LyricsParser.lyricsTagLabel("[00:12.30] Synced lyric"))
+        assertEquals("LYRICS", LyricsParser.lyricsTagLabel("Just plain lyric lines"))
+        assertTrue(LyricsParser.hasSyncedTimestamps("[01:02.00] Line"))
+        assertFalse(LyricsParser.hasSyncedTimestamps("Plain line without timestamp"))
+
+        assertEquals(0.85f, MoodSoundPreset.SLOWED_REVERB.speed, 0.001f)
+        assertEquals(0.90f, MoodSoundPreset.SLOWED_REVERB.pitch, 0.001f)
+        assertTrue(MoodSoundPreset.SLOWED_REVERB.reverbPreset > 0)
+        assertEquals(0.70f, MoodSoundPreset.SUPER_SLOWED.speed, 0.001f)
+        assertEquals(1.25f, MoodSoundPreset.NIGHTCORE.speed, 0.001f)
+        assertEquals(1.0f, MoodSoundPreset.ORIGINAL.speed, 0.001f)
+        assertTrue(LibrarySubTab.entries.contains(LibrarySubTab.LYRICS))
     }
 }

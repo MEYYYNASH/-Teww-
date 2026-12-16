@@ -65,6 +65,7 @@ import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
 import com.example.playback.TewwAudioEffectsEngine
 import com.example.ui.components.KhmerTranslationUiState
+import com.example.ui.components.MoodSoundPreset
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
@@ -108,7 +109,7 @@ enum class ProfileSubScreen {
 }
 
 enum class SearchSubTab { SEARCH, LINK }
-enum class LibrarySubTab { ALL, LIKED, RECENT, ALBUMS, ARTISTS, FOLDERS, LISTS }
+enum class LibrarySubTab { ALL, LIKED, RECENT, LYRICS, ALBUMS, ARTISTS, FOLDERS, LISTS }
 
 data class SongSearchUiState(
     val filter: MusicSearchFilter = MusicSearchFilter.SONGS,
@@ -1422,6 +1423,25 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         playerController.setPlaybackPitch(pitch)
         viewModelScope.launch { settingsStore.setPlaybackPitch(pitch) }
     }
+
+    fun applyMoodSoundPreset(preset: MoodSoundPreset) {
+        playerController.setPlaybackSpeed(preset.speed)
+        playerController.setPlaybackPitch(preset.pitch)
+        val currentEq = preferences.value.eqSettings
+        val nextEnabled = if (preset.reverbPreset > 0) true else currentEq.enabled
+        val updatedEq = currentEq.copy(
+            enabled = nextEnabled,
+            reverbPreset = preset.reverbPreset
+        )
+        TewwAudioEffectsEngine.applySettings(updatedEq)
+        val activeRoute = activeDeviceRoute.value
+        viewModelScope.launch {
+            settingsStore.setPlaybackPitch(preset.pitch)
+            settingsStore.saveEqSettings(updatedEq, route = activeRoute)
+        }
+        _snackbarMessage.value = "Sound mode: ${preset.label}"
+    }
+
     fun clearPlaybackError() = playerController.clearError()
 
     fun setSleepTimer(minutes: Int) {

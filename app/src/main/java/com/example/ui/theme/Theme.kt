@@ -72,6 +72,27 @@ data class OpticalGlassConfig(
     val performanceMode: Boolean = false
 ) {
     val effectiveBlurDp: Float get() = if (performanceMode) 0f else backdropBlurDp.coerceIn(0f, 40f)
+
+    val specularRimAlpha: Float
+        get() = (0.24f + (1f - glassOpacity.coerceIn(0.35f, 0.98f)) * 0.42f).coerceIn(0.20f, 0.62f)
+
+    fun controlSurfaceAlpha(isDark: Boolean, strong: Boolean = false): Float {
+        val op = glassOpacity.coerceIn(0.35f, 0.98f)
+        val floor = when {
+            strong && isDark -> 0.42f
+            strong -> 0.50f
+            isDark -> 0.28f
+            else -> 0.36f
+        }
+        val ceil = when {
+            strong && isDark -> 0.96f
+            strong -> 0.98f
+            isDark -> 0.88f
+            else -> 0.94f
+        }
+        val t = ((op - 0.35f) / 0.63f).coerceIn(0f, 1f)
+        return (floor + (ceil - floor) * t).coerceIn(0.24f, 0.98f)
+    }
 }
 
 val LocalDynamicGlassAccent = staticCompositionLocalOf { DynamicGlassAccent() }
