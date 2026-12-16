@@ -1,12 +1,19 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -20,6 +27,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,18 +61,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import com.example.data.EqSettings
 import com.example.data.LyricsParser
 import com.example.playback.EqHardwareInfo
@@ -79,12 +97,14 @@ import kotlin.math.sin
 
 data class ArtworkGlowPalette(
     val primaryGlow: Color,
-    val secondaryGlow: Color
+    val secondaryGlow: Color,
+    val ambientWash: Color = primaryGlow,
+    val onGlow: Color = Color.White
 )
 
 /**
- * Extracts vibrant ambient glow colors from a local artwork file off the main thread,
- * smoothly falling back to the track's deterministic hue when artwork is remote or absent.
+ * Extracts vibrant dynamic music-theme colors from BOTH local artwork files AND remote HTTP/HTTPS
+ * album art URLs off the main thread, smoothly morphing colors whenever the active track changes.
  */
 @Composable
 fun rememberArtworkGlowPalette(
@@ -92,52 +112,93 @@ fun rememberArtworkGlowPalette(
     fallbackHue: Float,
     isDark: Boolean
 ): ArtworkGlowPalette {
-    val defaultPrimary = remember(fallbackHue, isDark) {
-        Color.hsl(
+    val context = LocalContext.current
+    val defaultPalette = remember(fallbackHue, isDark) {
+        val p = Color.hsl(
             hue = ((fallbackHue % 360f) + 360f) % 360f,
-            saturation = if (isDark) 0.72f else 0.58f,
-            lightness = if (isDark) 0.56f else 0.50f
+            saturation = if (isDark) 0.76f else 0.64f,
+            lightness = if (isDark) 0.60f else 0.44f
         )
-    }
-    val defaultSecondary = remember(fallbackHue, isDark) {
-        Color.hsl(
-            hue = (((fallbackHue + 46f) % 360f) + 360f) % 360f,
-            saturation = if (isDark) 0.68f else 0.52f,
-            lightness = if (isDark) 0.52f else 0.54f
+        val s = Color.hsl(
+            hue = (((fallbackHue + 42f) % 360f) + 360f) % 360f,
+            saturation = if (isDark) 0.70f else 0.58f,
+            lightness = if (isDark) 0.54f else 0.50f
+        )
+        val wash = Color.hsl(
+            hue = ((fallbackHue % 360f) + 360f) % 360f,
+            saturation = if (isDark) 0.60f else 0.45f,
+            lightness = if (isDark) 0.30f else 0.86f
+        )
+        ArtworkGlowPalette(
+            primaryGlow = p,
+            secondaryGlow = s,
+            ambientWash = wash,
+            onGlow = if (p.luminance() > 0.56f) Color(0xFF0A1020) else Color.White
         )
     }
 
     val extracted by produceState(
-        initialValue = ArtworkGlowPalette(defaultPrimary, defaultSecondary),
+        initialValue = defaultPalette,
         key1 = artworkPath,
         key2 = fallbackHue,
         key3 = isDark
     ) {
         val path = artworkPath?.trim()
-        if (path.isNullOrBlank() || path.startsWith("http", ignoreCase = true)) {
-            value = ArtworkGlowPalette(defaultPrimary, defaultSecondary)
+        if (path.isNullOrBlank()) {
+            value = defaultPalette
             return@produceState
         }
         val sampled = withContext(Dispatchers.IO) {
-            extractDominantGlowFromFile(path, isDark)
+            if (path.startsWith("http://", ignoreCase = true) ||
+                path.startsWith("https://", ignoreCase = true)
+            ) {
+                extractDominantGlowFromRemoteUrl(context, path, isDark)
+            } else {
+                extractDominantGlowFromFile(path, isDark)
+            }
         }
-        value = sampled ?: ArtworkGlowPalette(defaultPrimary, defaultSecondary)
+        value = sampled ?: defaultPalette
     }
 
-    val animPrimary by animateColorAsState(extracted.primaryGlow, tween(450), label = "glowPrimary")
-    val animSecondary by animateColorAsState(extracted.secondaryGlow, tween(450), label = "glowSecondary")
-    return ArtworkGlowPalette(animPrimary, animSecondary)
+    val colorSpec = tween<Color>(durationMillis = 650, easing = FastOutSlowInEasing)
+    val animPrimary by animateColorAsState(extracted.primaryGlow, colorSpec, label = "glowPrimary")
+    val animSecondary by animateColorAsState(extracted.secondaryGlow, colorSpec, label = "glowSecondary")
+    val animWash by animateColorAsState(extracted.ambientWash, colorSpec, label = "glowWash")
+    val animOnGlow by animateColorAsState(extracted.onGlow, tween(320), label = "glowOn")
+    return ArtworkGlowPalette(animPrimary, animSecondary, animWash, animOnGlow)
 }
+
+private suspend fun extractDominantGlowFromRemoteUrl(
+    context: Context,
+    url: String,
+    isDark: Boolean
+): ArtworkGlowPalette? = runCatching {
+    val request = ImageRequest.Builder(context)
+        .data(url)
+        .size(48)
+        .allowHardware(false)
+        .build()
+    val result = context.imageLoader.execute(request) as? SuccessResult ?: return@runCatching null
+    val bmp = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
+    sampleGlowFromBitmap(bmp, isDark, recycleAfter = false)
+}.getOrNull()
 
 private fun extractDominantGlowFromFile(path: String, isDark: Boolean): ArtworkGlowPalette? = runCatching {
     val file = File(path)
     if (!file.exists()) return@runCatching null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
-    val sample = (maxOf(bounds.outWidth, bounds.outHeight) / 32).coerceAtLeast(1)
+    val sample = (maxOf(bounds.outWidth, bounds.outHeight) / 40).coerceAtLeast(1)
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
     val bmp = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
+    sampleGlowFromBitmap(bmp, isDark, recycleAfter = true)
+}.getOrNull()
 
+private fun sampleGlowFromBitmap(
+    bmp: Bitmap,
+    isDark: Boolean,
+    recycleAfter: Boolean
+): ArtworkGlowPalette? {
     var rSum = 0L
     var gSum = 0L
     var bSum = 0L
@@ -159,15 +220,15 @@ private fun extractDominantGlowFromFile(path: String, isDark: Boolean): ArtworkG
             bSum += b
             count++
             android.graphics.Color.RGBToHSV(r, g, b, hsv)
-            val score = hsv[1] * (1f - abs(hsv[2] - 0.55f))
-            if (score > bestSat && hsv[2] > 0.18f) {
+            val score = hsv[1] * (1f - abs(hsv[2] - 0.56f))
+            if (score > bestSat && hsv[2] > 0.16f && hsv[2] < 0.94f) {
                 bestSat = score
                 vibrantColor = px
             }
         }
     }
-    bmp.recycle()
-    if (count == 0L) return@runCatching null
+    if (recycleAfter) bmp.recycle()
+    if (count == 0L) return null
 
     val avgR = (rSum / count).toInt()
     val avgG = (gSum / count).toInt()
@@ -179,19 +240,33 @@ private fun extractDominantGlowFromFile(path: String, isDark: Boolean): ArtworkG
         android.graphics.Color.blue(vibrantColor),
         hsv
     )
+    val primaryHue = hsv[0]
+    val primarySat = hsv[1].coerceIn(0.48f, 0.88f)
     val primary = Color.hsl(
-        hue = hsv[0],
-        saturation = hsv[1].coerceIn(0.45f, 0.85f),
-        lightness = if (isDark) 0.58f else 0.48f
+        hue = primaryHue,
+        saturation = primarySat,
+        lightness = if (isDark) 0.62f else 0.44f
     )
+
     android.graphics.Color.RGBToHSV(avgR, avgG, avgB, hsv)
+    val secondaryHue = if (abs(hsv[0] - primaryHue) < 18f) {
+        (primaryHue + 38f) % 360f
+    } else {
+        hsv[0]
+    }
     val secondary = Color.hsl(
-        hue = hsv[0],
-        saturation = hsv[1].coerceIn(0.35f, 0.78f),
-        lightness = if (isDark) 0.48f else 0.54f
+        hue = secondaryHue,
+        saturation = hsv[1].coerceIn(0.40f, 0.82f),
+        lightness = if (isDark) 0.54f else 0.50f
     )
-    ArtworkGlowPalette(primary, secondary)
-}.getOrNull()
+    val wash = Color.hsl(
+        hue = primaryHue,
+        saturation = (primarySat * 0.72f).coerceIn(0.28f, 0.70f),
+        lightness = if (isDark) 0.24f else 0.88f
+    )
+    val onGlow = if (primary.luminance() > 0.56f) Color(0xFF0A1020) else Color.White
+    return ArtworkGlowPalette(primary, secondary, wash, onGlow)
+}
 
 /**
  * Interactive 52-bar Canvas Waveform Scrubber with deterministic per-track contour,
@@ -294,14 +369,18 @@ fun WaveformScrubber(
 }
 
 /**
- * Synced `.lrc` and plain lyrics viewer inside the Full Player with auto-scrolling active line
- * highlight and tap-to-seek timestamp jumping.
+ * Clean, frameless synced `.lrc` & plain lyrics stage inside the Full Player:
+ * - Translucent music-tinted frosted glass surface (no harsh heavy card box)
+ * - Silky top & bottom fade-out edge masks so lines melt into the dynamic music backdrop
+ * - Spring-animated active lyric focus (scale, glow bar, smooth center scroll) & tap-to-seek
  */
 @Composable
 fun SyncedLyricsPanel(
     rawLyrics: String?,
     positionMs: Long,
     accentColor: Color,
+    secondaryColor: Color = accentColor,
+    onAccentColor: Color = Color.White,
     canSaveForSong: Boolean,
     isFetchingLyrics: Boolean = false,
     lyricsStatusMessage: String? = null,
@@ -322,45 +401,83 @@ fun SyncedLyricsPanel(
 
     LaunchedEffect(activeIdx) {
         if (activeIdx >= 0 && parsed.isSynced) {
-            listState.animateScrollToItem(index = (activeIdx - 2).coerceAtLeast(0))
+            listState.animateScrollToItem(
+                index = (activeIdx - 2).coerceAtLeast(0),
+                scrollOffset = -18
+            )
         }
+    }
+
+    val panelBrush = remember(accentColor, secondaryColor, c.cardOpaque, c.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                accentColor.copy(alpha = if (c.isDark) 0.16f else 0.11f),
+                c.cardOpaque.copy(alpha = if (c.isDark) 0.36f else 0.44f),
+                secondaryColor.copy(alpha = if (c.isDark) 0.14f else 0.09f)
+            )
+        )
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(32.dp))
-            .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.90f else 0.94f))
-            .border(1.dp, c.border, RoundedCornerShape(32.dp))
-            .padding(18.dp)
+            .background(panelBrush)
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        c.glassHighlight.copy(alpha = if (c.isDark) 0.45f else 0.75f),
+                        accentColor.copy(alpha = 0.22f)
+                    )
+                ),
+                shape = RoundedCornerShape(32.dp)
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag("player_lyrics_panel")
     ) {
+        // Minimal clean floating header bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when {
-                        isFetchingLyrics -> "AUTO-FETCHING LYRICS..."
-                        parsed.isSynced -> "SYNCED LYRICS"
-                        parsed.lines.isNotEmpty() -> "LYRICS"
-                        else -> "ONLINE LYRICS"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accentColor,
-                    maxLines = 1
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
                 )
-                val badge = lyricsSourceLabel?.takeIf { it.isNotBlank() && !isFetchingLyrics }
-                if (badge != null) {
+                Column {
                     Text(
-                        text = badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = when {
+                            isFetchingLyrics -> "SYNCING LYRICS..."
+                            parsed.isSynced -> "SYNCED LYRICS"
+                            parsed.lines.isNotEmpty() -> "LYRICS"
+                            else -> "ONLINE LYRICS"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.9.sp
+                        ),
+                        color = accentColor,
+                        maxLines = 1
                     )
+                    val badge = lyricsSourceLabel?.takeIf { it.isNotBlank() && !isFetchingLyrics }
+                    if (badge != null) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = c.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.width(6.dp))
@@ -368,21 +485,21 @@ fun SyncedLyricsPanel(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(c.softTint)
+                        .background(accentColor.copy(alpha = if (c.isDark) 0.22f else 0.14f))
                         .clickable(enabled = !isFetchingLyrics, onClick = onAutoFetchLyrics)
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                         .testTag("lyrics_auto_fetch_button")
                 ) {
                     Text(
-                        text = if (isFetchingLyrics) "Fetching..." else "Refetch",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (isFetchingLyrics) "..." else "Sync",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = accentColor
                     )
                 }
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(c.segmentedBg)
+                        .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.55f else 0.72f))
                         .clickable(enabled = !isFetchingLyrics, onClick = onOpenWebSearch)
                         .padding(horizontal = 9.dp, vertical = 5.dp)
                         .testTag("lyrics_web_search_button")
@@ -397,7 +514,7 @@ fun SyncedLyricsPanel(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(c.segmentedBg)
+                            .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.55f else 0.72f))
                             .clickable(onClick = onPickLrcFile)
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("lyrics_pick_file_button")
@@ -411,7 +528,7 @@ fun SyncedLyricsPanel(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(c.segmentedBg)
+                            .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.55f else 0.72f))
                             .clickable(onClick = onOpenEditor)
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("lyrics_edit_button")
@@ -426,7 +543,7 @@ fun SyncedLyricsPanel(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         if (parsed.lines.isEmpty()) {
             Box(
@@ -435,27 +552,28 @@ fun SyncedLyricsPanel(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     Text(
-                        text = if (isFetchingLyrics) "Searching Web Lyrics..." else "No lyrics loaded yet",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = if (isFetchingLyrics) "Finding synced lyrics..." else "No lyrics yet",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = c.text
                     )
                     Text(
                         text = lyricsStatusMessage
-                            ?: "TEWW Music auto-fetches timestamped synced lyrics from LRCLIB, NetEase, and Lyrics.ovh.",
+                            ?: "Auto-fetches live synced lyrics from LRCLIB, NetEase, and Lyrics.ovh.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted,
                         textAlign = TextAlign.Center
                     )
                     if (!isFetchingLyrics) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(accentColor)
+                                    .background(Brush.linearGradient(listOf(accentColor, secondaryColor)))
                                     .clickable(onClick = onAutoFetchLyrics)
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
                                     .testTag("lyrics_empty_auto_fetch_button")
@@ -463,13 +581,13 @@ fun SyncedLyricsPanel(
                                 Text(
                                     text = "Auto-Fetch",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = c.onAccent
+                                    color = onAccentColor
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(c.segmentedBg)
+                                    .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.65f else 0.80f))
                                     .clickable(onClick = onOpenWebSearch)
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
                                     .testTag("lyrics_empty_search_button")
@@ -485,43 +603,112 @@ fun SyncedLyricsPanel(
                 }
             }
         } else {
+            // Smooth vertical edge fade mask so lyrics gracefully emerge & dissolve
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.11f to Color.Black,
+                                0.86f to Color.Black,
+                                1.0f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
             ) {
                 itemsIndexed(parsed.lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { index, line ->
                     val isActive = parsed.isSynced && index == activeIdx
-                    val textColor by animateColorAsState(
+                    val isPast = parsed.isSynced && activeIdx >= 0 && index < activeIdx
+
+                    val lineScale by animateFloatAsState(
                         targetValue = when {
-                            isActive -> c.text
-                            parsed.isSynced && index < activeIdx -> c.muted.copy(alpha = 0.55f)
-                            parsed.isSynced -> c.muted.copy(alpha = 0.80f)
-                            else -> c.text
+                            !parsed.isSynced -> 1.0f
+                            isActive -> 1.03f
+                            isPast -> 0.94f
+                            else -> 0.96f
                         },
-                        animationSpec = tween(220),
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "lyricScale"
+                    )
+                    val lineAlpha by animateFloatAsState(
+                        targetValue = when {
+                            !parsed.isSynced -> 0.92f
+                            isActive -> 1.0f
+                            isPast -> 0.36f
+                            else -> 0.64f
+                        },
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        label = "lyricAlpha"
+                    )
+                    val pillBg by animateColorAsState(
+                        targetValue = if (isActive) {
+                            accentColor.copy(alpha = if (c.isDark) 0.22f else 0.16f)
+                        } else {
+                            Color.Transparent
+                        },
+                        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                        label = "lyricPillBg"
+                    )
+                    val textColor by animateColorAsState(
+                        targetValue = if (isActive) c.text else c.text.copy(alpha = 0.85f),
+                        animationSpec = tween(durationMillis = 280),
                         label = "lyricColor"
                     )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isActive) accentColor.copy(alpha = 0.14f) else Color.Transparent)
+                            .graphicsLayer {
+                                scaleX = lineScale
+                                scaleY = lineScale
+                                alpha = lineAlpha
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(pillBg)
                             .clickable(enabled = line.timeMs != null) {
                                 line.timeMs?.let(onSeekTo)
                             }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = if (isActive) 10.dp else 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(22.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.verticalGradient(listOf(accentColor, secondaryColor))
+                                    )
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
                         Text(
                             text = line.text,
                             style = if (isActive) {
                                 MaterialTheme.typography.titleLarge.copy(
                                     fontSize = 20.sp,
+                                    lineHeight = 27.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             } else {
-                                MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp)
+                                MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 16.sp,
+                                    lineHeight = 23.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             },
                             color = textColor,
                             modifier = Modifier.weight(1f)
@@ -530,7 +717,9 @@ fun SyncedLyricsPanel(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = formatDurationMs(line.timeMs),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
                                 color = accentColor
                             )
                         }

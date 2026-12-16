@@ -23,10 +23,16 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -78,6 +84,7 @@ import com.example.ui.components.CreatePlaylistDialog
 import com.example.ui.components.DownloadQueueSheet
 import com.example.ui.components.EditorialToastHost
 import com.example.ui.components.FloatingMiniPlayer
+import com.example.ui.components.rememberArtworkGlowPalette
 import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.components.OpenSourceLicensesDialog
 import com.example.ui.components.TracklistImportSheet
@@ -327,10 +334,21 @@ fun TewwApp(
 
     TewwAppTheme(glassTheme = preferences.glassTheme) {
         val c = LocalTewwColors.current
-        val hasMiniPlayer = playbackState.currentSong != null
-        val bottomContentPadding = if (hasMiniPlayer) 184.dp else 112.dp
+        val activeSong = playbackState.currentSong
+        val hasMiniPlayer = activeSong != null
+        val bottomContentPadding = if (hasMiniPlayer) 188.dp else 112.dp
+        val activeMusicPalette = if (activeSong != null) {
+            rememberArtworkGlowPalette(
+                artworkPath = activeSong.artworkPath,
+                fallbackHue = activeSong.hue,
+                isDark = c.isDark
+            )
+        } else null
 
-        TewwGlassBackdrop {
+        TewwGlassBackdrop(
+            musicOrbPrimary = activeMusicPalette?.primaryGlow,
+            musicOrbSecondary = activeMusicPalette?.secondaryGlow
+        ) {
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -339,7 +357,7 @@ fun TewwApp(
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .navigationBarsPadding()
-                            .padding(bottom = if (hasMiniPlayer) 164.dp else 94.dp)
+                            .padding(bottom = if (hasMiniPlayer) 168.dp else 94.dp)
                     )
                 }
             ) { innerPadding ->
@@ -352,7 +370,21 @@ fun TewwApp(
                     AnimatedContent(
                         targetState = Pair(selectedTab, profileSubScreen),
                         transitionSpec = {
-                            fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
+                            val movingForward = targetState.first.index > initialState.first.index ||
+                                (targetState.first == initialState.first &&
+                                    targetState.second != ProfileSubScreen.NONE &&
+                                    initialState.second == ProfileSubScreen.NONE)
+                            val slideDelta = if (movingForward) 1 else -1
+                            (slideInHorizontally(
+                                animationSpec = tween(250, easing = FastOutSlowInEasing),
+                                initialOffsetX = { (it * 0.08f * slideDelta).toInt() }
+                            ) + fadeIn(tween(220, easing = FastOutSlowInEasing)))
+                                .togetherWith(
+                                    slideOutHorizontally(
+                                        animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                        targetOffsetX = { (-it * 0.06f * slideDelta).toInt() }
+                                    ) + fadeOut(tween(160))
+                                )
                         },
                         label = "tabTransition"
                     ) { (tab, subScreen) ->
@@ -437,6 +469,7 @@ fun TewwApp(
                                 isPlaying = playbackState.isPlaying,
                                 isImportingFiles = isImportingFiles,
                                 availableUpdate = availableUpdate,
+                                dynamicPalette = activeMusicPalette,
                                 bottomContentPadding = bottomContentPadding,
                                 onImportAudioClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
                                 onScanFolderClick = { folderPickerLauncher.launch(null) },
@@ -644,14 +677,20 @@ fun TewwApp(
             ) {
                 AnimatedVisibility(
                     visible = hasMiniPlayer && !isNowPlayingOpen,
-                    enter = slideInVertically(tween(240)) { it } + fadeIn(tween(180)),
-                    exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(140))
+                    enter = slideInVertically(
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+                    ) { it } + fadeIn(tween(220)),
+                    exit = slideOutVertically(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                    ) { it } + fadeOut(tween(160))
                 ) {
                     Column {
                         FloatingMiniPlayer(
                             playbackState = playbackState,
                             onOpenNowPlaying = viewModel::openNowPlaying,
-                            onTogglePlayPause = viewModel::togglePlayPause
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onNextTrack = viewModel::nextTrack,
+                            dynamicPalette = activeMusicPalette
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
@@ -659,11 +698,16 @@ fun TewwApp(
 
                 AnimatedVisibility(
                     visible = !isNowPlayingOpen,
-                    enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
-                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120))
+                    enter = slideInVertically(
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
+                    ) { it } + fadeIn(tween(200)),
+                    exit = slideOutVertically(
+                        animationSpec = tween(200, easing = FastOutSlowInEasing)
+                    ) { it } + fadeOut(tween(140))
                 ) {
                     FloatingPillNavBar(
                         selectedTab = selectedTab,
+                        dynamicAccent = activeMusicPalette?.primaryGlow,
                         onTabSelected = { tab ->
                             if (tab != TewwTab.LIBRARY) viewModel.openPlaylist(null)
                             viewModel.selectTab(tab)
@@ -672,11 +716,21 @@ fun TewwApp(
                 }
             }
 
-            // Slide-up Full Player
+            // Silky spring-physics Slide-up Full Player
             AnimatedVisibility(
                 visible = isNowPlayingOpen && playbackState.currentSong != null,
-                enter = slideInVertically(tween(300)) { it } + fadeIn(tween(180)),
-                exit = slideOutVertically(tween(240)) { it } + fadeOut(tween(150))
+                enter = slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f)
+                ) { it } + scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                ) + fadeIn(tween(220)),
+                exit = slideOutVertically(
+                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                ) { it } + scaleOut(
+                    targetScale = 0.96f,
+                    animationSpec = tween(220)
+                ) + fadeOut(tween(180))
             ) {
                 NowPlayingSheet(
                     playbackState = playbackState,
@@ -688,6 +742,7 @@ fun TewwApp(
                     eqSettings = preferences.eqSettings,
                     eqHardwareInfo = eqHardwareInfo,
                     lyricsFetchState = lyricsFetchState,
+                    dynamicPaletteOverride = activeMusicPalette,
                     onClose = viewModel::closeNowPlaying,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onNext = viewModel::nextTrack,

@@ -1,7 +1,22 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,20 +50,26 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -70,16 +91,22 @@ import com.example.ui.theme.tewwGlassSurface
 import java.io.File
 
 /**
- * Floating pill bottom bar (68dp high, AMOLED/editorial surface, soft shadow) with 5 tabs:
- * Home, Discover, Search, Library, Profile. Active tab has a soft accent pill behind it.
+ * Floating frosted-glass pill bottom bar (68dp high) with 5 tabs and spring-animated active pill
+ * that softly harmonizes with the playing track's dynamic accent color when available.
  */
 @Composable
 fun FloatingPillNavBar(
     selectedTab: TewwTab,
     onTabSelected: (TewwTab) -> Unit,
+    dynamicAccent: Color? = null,
     modifier: Modifier = Modifier
 ) {
     val c = LocalTewwColors.current
+    val activeAccent by animateColorAsState(
+        targetValue = dynamicAccent ?: c.accent,
+        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        label = "navDynamicAccent"
+    )
     val items = listOf(
         Triple(TewwTab.HOME, "Home", "nav_home"),
         Triple(TewwTab.DISCOVER, "YouTube", "nav_youtube"),
@@ -101,27 +128,37 @@ fun FloatingPillNavBar(
                 .fillMaxWidth()
                 .height(68.dp)
                 .shadow(
-                    elevation = if (c.isDark) 18.dp else 12.dp,
+                    elevation = if (c.isDark) 20.dp else 14.dp,
                     shape = CircleShape,
-                    ambientColor = c.orbPrimary.copy(alpha = if (c.isDark) 0.34f else 0.14f),
+                    ambientColor = activeAccent.copy(alpha = if (c.isDark) 0.34f else 0.16f),
                     spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.14f)
                 )
                 .tewwGlassSurface(colors = c, shape = CircleShape, strong = true)
-                .padding(horizontal = 5.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             items.forEach { (tab, label, tag) ->
                 val isSelected = selectedTab == tab
                 val pillBg by animateColorAsState(
-                    targetValue = if (isSelected) c.softTint else Color.Transparent,
-                    animationSpec = tween(200),
+                    targetValue = if (isSelected) {
+                        activeAccent.copy(alpha = if (c.isDark) 0.22f else 0.14f)
+                    } else Color.Transparent,
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
                     label = "navPillBg"
                 )
                 val contentTint by animateColorAsState(
-                    targetValue = if (isSelected) c.accent else c.muted,
-                    animationSpec = tween(200),
+                    targetValue = if (isSelected) activeAccent else c.muted,
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
                     label = "navTint"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.10f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "navIconScale"
                 )
 
                 Column(
@@ -139,12 +176,19 @@ fun FloatingPillNavBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    when (tab) {
-                        TewwTab.HOME -> HomeIcon(tint = contentTint, size = 19.dp)
-                        TewwTab.DISCOVER -> PlayIcon(tint = contentTint, size = 18.dp)
-                        TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = 19.dp)
-                        TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = 19.dp)
-                        TewwTab.PROFILE -> ProfileIcon(tint = contentTint, size = 19.dp)
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
+                    ) {
+                        when (tab) {
+                            TewwTab.HOME -> HomeIcon(tint = contentTint, size = 19.dp)
+                            TewwTab.DISCOVER -> PlayIcon(tint = contentTint, size = 18.dp)
+                            TewwTab.SEARCH -> SearchIcon(tint = contentTint, size = 19.dp)
+                            TewwTab.LIBRARY -> LibraryIcon(tint = contentTint, size = 19.dp)
+                            TewwTab.PROFILE -> ProfileIcon(tint = contentTint, size = 19.dp)
+                        }
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
@@ -163,66 +207,196 @@ fun FloatingPillNavBar(
 }
 
 /**
- * Floating 64dp pill mini player shown above the nav bar whenever a song is loaded.
+ * Redesigned Floating Mini Player (68dp concentric frosted glass dock):
+ * - Concentric spinning vinyl-disc circular artwork (`CircleShape`) with a live dynamic-color progress ring
+ * - Smooth animated track metadata transitions + live 3-bar equalizer visualizer while playing
+ * - Dynamic music-themed Play/Pause pill + Skip Next button
  */
 @Composable
 fun FloatingMiniPlayer(
     playbackState: PlaybackUiState,
     onOpenNowPlaying: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onNextTrack: () -> Unit = {},
+    dynamicPalette: ArtworkGlowPalette? = null,
     modifier: Modifier = Modifier
 ) {
     val song = playbackState.currentSong ?: return
     val c = LocalTewwColors.current
+    val primaryGlow = dynamicPalette?.primaryGlow ?: c.accent
+    val secondaryGlow = dynamicPalette?.secondaryGlow ?: c.accentSecondary
+    val onGlow = dynamicPalette?.onGlow ?: c.onAccent
+
+    val totalMs = playbackState.durationMs.coerceAtLeast(song.durationMs).coerceAtLeast(1L)
+    val progressFraction = (playbackState.positionMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+
+    // Continuous smooth disc rotation that pauses gently in-place without snapping back
+    var discRotation by remember(song.id) { mutableFloatStateOf(0f) }
+    LaunchedEffect(playbackState.isPlaying, song.id) {
+        if (!playbackState.isPlaying) return@LaunchedEffect
+        var lastNanos = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dtSec = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastNanos = now
+            discRotation = (discRotation + dtSec * 24f) % 360f
+        }
+    }
+
+    val playButtonScale by animateFloatAsState(
+        targetValue = if (playbackState.isPlaying) 1.0f else 0.96f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "miniPlayScale"
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(64.dp)
+            .padding(horizontal = 14.dp)
+            .height(68.dp)
             .shadow(
-                elevation = if (c.isDark) 16.dp else 10.dp,
+                elevation = if (c.isDark) 20.dp else 14.dp,
                 shape = CircleShape,
-                ambientColor = c.orbPrimary.copy(alpha = if (c.isDark) 0.30f else 0.12f),
-                spotColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.12f)
+                ambientColor = primaryGlow.copy(alpha = if (c.isDark) 0.42f else 0.24f),
+                spotColor = primaryGlow.copy(alpha = if (c.isDark) 0.34f else 0.16f)
             )
-            .tewwGlassSurface(colors = c, shape = CircleShape, strong = true)
+            .clip(CircleShape)
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        c.cardOpaque.copy(alpha = if (c.isDark) 0.90f else 0.94f),
+                        c.cardOpaque.copy(alpha = if (c.isDark) 0.84f else 0.90f)
+                    )
+                )
+            )
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        primaryGlow.copy(alpha = if (c.isDark) 0.22f else 0.13f),
+                        secondaryGlow.copy(alpha = if (c.isDark) 0.10f else 0.06f),
+                        Color.Transparent
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        primaryGlow.copy(alpha = if (c.isDark) 0.55f else 0.42f),
+                        c.glassHighlight,
+                        c.border
+                    )
+                ),
+                shape = CircleShape
+            )
             .clickable(onClick = onOpenNowPlaying)
-            .padding(start = 10.dp, end = 10.dp)
+            .padding(start = 8.dp, end = 8.dp)
             .testTag("mini_player_bar"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CoverArtThumb(
-            artworkPath = song.artworkPath,
-            hue = song.hue,
-            size = 44.dp,
-            cornerRadius = 12.dp
-        )
+        // Concentric circular spinning artwork + live dynamic progress ring
+        Box(
+            modifier = Modifier.size(52.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 2.6.dp.toPx()
+                val pad = strokeWidth / 2f
+                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                drawArc(
+                    color = primaryGlow.copy(alpha = if (c.isDark) 0.22f else 0.16f),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(pad, pad),
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth)
+                )
+                drawArc(
+                    brush = Brush.sweepGradient(listOf(primaryGlow, secondaryGlow, primaryGlow)),
+                    startAngle = -90f,
+                    sweepAngle = 360f * progressFraction,
+                    useCenter = false,
+                    topLeft = Offset(pad, pad),
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .graphicsLayer { rotationZ = discRotation }
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                CoverArtThumb(
+                    artworkPath = song.artworkPath,
+                    hue = song.hue,
+                    size = 44.dp,
+                    cornerRadius = 22.dp
+                )
+                // Subtle vinyl center pin
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(c.cardOpaque.copy(alpha = 0.88f))
+                        .border(1.dp, primaryGlow.copy(alpha = 0.7f), CircleShape)
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = song.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = c.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = song.artist,
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        // Animated track title + artist + live dancing visualizer bars
+        AnimatedContent(
+            targetState = "${song.id}_${song.title}_${song.artist}",
+            transitionSpec = {
+                (slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(220)))
+                    .togetherWith(
+                        slideOutVertically(tween(180)) { -it / 3 } + fadeOut(tween(150))
+                    )
+            },
+            modifier = Modifier.weight(1f),
+            label = "miniPlayerTrackMeta"
+        ) {
+            Column(verticalArrangement = Arrangement.Center) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(1.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (playbackState.isPlaying) {
+                        MiniEqPulseBars(tint = primaryGlow)
+                    }
+                    Text(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(4.dp))
 
+        // Dynamic music-themed Play / Pause button
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(46.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onTogglePlayPause)
                 .testTag("mini_player_play_pause")
@@ -235,16 +409,74 @@ fun FloatingMiniPlayer(
             Box(
                 modifier = Modifier
                     .size(42.dp)
+                    .graphicsLayer {
+                        scaleX = playButtonScale
+                        scaleY = playButtonScale
+                    }
                     .clip(CircleShape)
-                    .background(c.accent),
+                    .background(Brush.linearGradient(listOf(primaryGlow, secondaryGlow))),
                 contentAlignment = Alignment.Center
             ) {
                 if (playbackState.isPlaying) {
-                    PauseIcon(tint = c.onAccent, size = 18.dp)
+                    PauseIcon(tint = onGlow, size = 18.dp)
                 } else {
-                    PlayIcon(tint = c.onAccent, size = 18.dp)
+                    PlayIcon(tint = onGlow, size = 18.dp)
                 }
             }
+        }
+
+        // Skip Next button
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onNextTrack)
+                .testTag("mini_player_next")
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Next track"
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            SkipNextIcon(tint = c.text.copy(alpha = 0.85f), size = 20.dp)
+        }
+    }
+}
+
+@Composable
+private fun MiniEqPulseBars(tint: Color) {
+    val transition = rememberInfiniteTransition(label = "miniEqBars")
+    val bar1 by transition.animateFloat(
+        initialValue = 0.30f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq1"
+    )
+    val bar2 by transition.animateFloat(
+        initialValue = 0.95f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(540, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq2"
+    )
+    val bar3 by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.90f,
+        animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq3"
+    )
+    Row(
+        modifier = Modifier.height(11.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        listOf(bar1, bar2, bar3).forEach { frac ->
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .height((11f * frac).dp)
+                    .clip(CircleShape)
+                    .background(tint)
+            )
         }
     }
 }

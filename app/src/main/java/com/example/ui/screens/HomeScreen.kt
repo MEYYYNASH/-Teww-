@@ -27,16 +27,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.SongEntity
 import com.example.network.GitHubReleaseItem
+import com.example.ui.components.ArtworkGlowPalette
 import com.example.ui.components.CoverArtThumb
 import com.example.ui.components.EditorialActionRow
 import com.example.ui.components.EditorialPrimaryButton
@@ -51,6 +55,7 @@ import com.example.ui.components.PlusIcon
 import com.example.ui.components.TagReleaseIcon
 import com.example.ui.components.VinylCroppedIllustration
 import com.example.ui.theme.LocalTewwColors
+import com.example.ui.theme.tewwGlassSurface
 import java.util.Calendar
 
 @Composable
@@ -61,6 +66,7 @@ fun HomeScreen(
     isPlaying: Boolean,
     isImportingFiles: Boolean,
     availableUpdate: GitHubReleaseItem? = null,
+    dynamicPalette: ArtworkGlowPalette? = null,
     bottomContentPadding: Dp,
     onImportAudioClick: () -> Unit,
     onScanFolderClick: () -> Unit,
@@ -174,9 +180,7 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(c.card)
-                        .border(1.dp, c.border, RoundedCornerShape(28.dp))
+                        .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
                         .testTag("home_empty_card")
                 ) {
                     VinylCroppedIllustration(
@@ -260,24 +264,41 @@ fun HomeScreen(
                 )
             }
         } else {
-            // Jump back in card
+            // Jump back in frosted glass hero card with dynamic music-color glow
             if (featuredSong != null) {
                 item(key = "home_jump_back_in") {
                     val isFeaturedActive = currentSong?.id == featuredSong.id
+                    val heroAccent = if (isFeaturedActive && dynamicPalette != null) {
+                        dynamicPalette.primaryGlow
+                    } else c.accent
+                    val heroSecondary = if (isFeaturedActive && dynamicPalette != null) {
+                        dynamicPalette.secondaryGlow
+                    } else c.accentSecondary
+                    val heroOnAccent = if (isFeaturedActive && dynamicPalette != null) {
+                        dynamicPalette.onGlow
+                    } else c.onAccent
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(28.dp))
-                            .background(c.card)
-                            .border(1.dp, c.border, RoundedCornerShape(28.dp))
+                            .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        heroAccent.copy(alpha = if (c.isDark) 0.16f else 0.10f),
+                                        heroSecondary.copy(alpha = if (c.isDark) 0.08f else 0.05f),
+                                        c.card.copy(alpha = 0f)
+                                    )
+                                )
+                            )
                             .clickable { onJumpBackInClick(featuredSong) }
                             .padding(20.dp)
                             .testTag("home_jump_back_in_card")
                     ) {
                         Text(
-                            text = "JUMP BACK IN",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.accent
+                            text = if (isFeaturedActive && isPlaying) "NOW SPINNING" else "JUMP BACK IN",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = heroAccent
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
@@ -287,14 +308,14 @@ fun HomeScreen(
                             CoverArtThumb(
                                 artworkPath = featuredSong.artworkPath,
                                 hue = featuredSong.hue,
-                                size = 64.dp,
-                                cornerRadius = 14.dp
+                                size = 66.dp,
+                                cornerRadius = 18.dp
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = featuredSong.title,
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = c.text,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -311,9 +332,15 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(50.dp)
+                                    .shadow(
+                                        elevation = 10.dp,
+                                        shape = CircleShape,
+                                        ambientColor = heroAccent.copy(alpha = 0.45f),
+                                        spotColor = heroSecondary.copy(alpha = 0.35f)
+                                    )
                                     .clip(CircleShape)
-                                    .background(c.accent)
+                                    .background(Brush.linearGradient(listOf(heroAccent, heroSecondary)))
                                     .clickable {
                                         if (isFeaturedActive) {
                                             onTogglePlayPause()
@@ -330,9 +357,9 @@ fun HomeScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isFeaturedActive && isPlaying) {
-                                    PauseIcon(tint = c.onAccent, size = 20.dp)
+                                    PauseIcon(tint = heroOnAccent, size = 20.dp)
                                 } else {
-                                    PlayIcon(tint = c.onAccent, size = 20.dp)
+                                    PlayIcon(tint = heroOnAccent, size = 20.dp)
                                 }
                             }
                         }
@@ -340,7 +367,7 @@ fun HomeScreen(
                 }
             }
 
-            // Recently Played horizontal shelf
+            // Recently Played frosted glass horizontal shelf
             if (recentlyPlayed.isNotEmpty()) {
                 item(key = "home_recently_played_shelf") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -353,26 +380,25 @@ fun HomeScreen(
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(recentlyPlayed.take(10), key = { "rp_${it.id}" }) { song ->
+                                val isActiveShelf = currentSong?.id == song.id
                                 Column(
                                     modifier = Modifier
-                                        .width(134.dp)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(c.card)
-                                        .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                                        .width(136.dp)
+                                        .tewwGlassSurface(colors = c, shape = RoundedCornerShape(22.dp))
                                         .clickable { onPlaySong(song) }
                                         .padding(10.dp)
                                 ) {
                                     CoverArtThumb(
                                         artworkPath = song.artworkPath,
                                         hue = song.hue,
-                                        size = 114.dp,
-                                        cornerRadius = 12.dp
+                                        size = 116.dp,
+                                        cornerRadius = 14.dp
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text(
                                         text = song.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = if (currentSong?.id == song.id) c.accent else c.text,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isActiveShelf) (dynamicPalette?.primaryGlow ?: c.accent) else c.text,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )

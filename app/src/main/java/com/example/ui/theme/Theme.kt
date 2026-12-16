@@ -165,33 +165,53 @@ fun TewwAppTheme(
 /**
  * Full-screen ambient glass mesh canvas that renders soft, multi-layered radial glow orbs
  * behind every screen so translucent glass cards refract rich color depth.
+ * When a track is active, the ambient orbs subtly shift to harmonize with the music's palette.
  */
 @Composable
 fun TewwGlassBackdrop(
+    musicOrbPrimary: Color? = null,
+    musicOrbSecondary: Color? = null,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     val c = LocalTewwColors.current
+    val orbSpec = tween<Color>(durationMillis = 700, easing = FastOutSlowInEasing)
+    val resolvedPrimary by animateColorAsState(
+        targetValue = musicOrbPrimary ?: c.orbPrimary,
+        animationSpec = orbSpec,
+        label = "backdropPrimaryOrb"
+    )
+    val resolvedSecondary by animateColorAsState(
+        targetValue = musicOrbSecondary ?: c.orbSecondary,
+        animationSpec = orbSpec,
+        label = "backdropSecondaryOrb"
+    )
+    val resolvedTertiary by animateColorAsState(
+        targetValue = musicOrbPrimary?.copy(alpha = 0.85f) ?: c.orbTertiary,
+        animationSpec = orbSpec,
+        label = "backdropTertiaryOrb"
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(c.bg)
             .drawBehind {
-                val primaryAlpha = if (c.isDark) 0.24f else 0.26f
-                val secondaryAlpha = if (c.isDark) 0.19f else 0.22f
-                val tertiaryAlpha = if (c.isDark) 0.14f else 0.18f
+                val primaryAlpha = if (c.isDark) 0.28f else 0.24f
+                val secondaryAlpha = if (c.isDark) 0.22f else 0.20f
+                val tertiaryAlpha = if (c.isDark) 0.16f else 0.17f
 
                 // Top-left luminous orb
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            c.orbPrimary.copy(alpha = primaryAlpha),
+                            resolvedPrimary.copy(alpha = primaryAlpha),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.14f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.56f
+                        radius = size.maxDimension * 0.58f
                     ),
-                    radius = size.maxDimension * 0.56f,
+                    radius = size.maxDimension * 0.58f,
                     center = Offset(size.width * 0.14f, size.height * 0.08f)
                 )
 
@@ -199,13 +219,13 @@ fun TewwGlassBackdrop(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            c.orbSecondary.copy(alpha = secondaryAlpha),
+                            resolvedSecondary.copy(alpha = secondaryAlpha),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.92f, size.height * 0.42f),
-                        radius = size.maxDimension * 0.52f
+                        radius = size.maxDimension * 0.54f
                     ),
-                    radius = size.maxDimension * 0.52f,
+                    radius = size.maxDimension * 0.54f,
                     center = Offset(size.width * 0.92f, size.height * 0.42f)
                 )
 
@@ -213,13 +233,13 @@ fun TewwGlassBackdrop(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            c.orbTertiary.copy(alpha = tertiaryAlpha),
+                            resolvedTertiary.copy(alpha = tertiaryAlpha),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.25f, size.height * 0.88f),
-                        radius = size.maxDimension * 0.48f
+                        radius = size.maxDimension * 0.50f
                     ),
-                    radius = size.maxDimension * 0.48f,
+                    radius = size.maxDimension * 0.50f,
                     center = Offset(size.width * 0.25f, size.height * 0.88f)
                 )
             },
