@@ -611,7 +611,7 @@ fun NowPlayingSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp, bottom = 8.dp)
+                                    .padding(top = 2.dp, bottom = 4.dp)
                             ) {
                                 Slider(
                                     value = sliderFraction,
@@ -630,7 +630,7 @@ fun NowPlayingSheet(
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(26.dp)
+                                        .height(22.dp)
                                 )
                                 Row(
                                     modifier = Modifier
@@ -642,7 +642,7 @@ fun NowPlayingSheet(
                                     Text(formatDurationMs(totalMs), style = MaterialTheme.typography.labelSmall, color = skinPal.textMuted)
                                 }
 
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -664,44 +664,44 @@ fun NowPlayingSheet(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(46.dp)
+                                                .size(44.dp)
                                                 .clip(CircleShape)
                                                 .clickable(onClick = onPrevious)
                                                 .testTag("player_prev_button"),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            SkipPrevIcon(tint = skinPal.textPrimary, size = 24.dp)
+                                            SkipPrevIcon(tint = skinPal.textPrimary, size = 23.dp)
                                         }
                                         SkinPlayPauseButton(
                                             isPlaying = playbackState.isPlaying,
                                             playBtnScale = playBtnScale,
                                             skin = skin,
                                             skinPal = skinPal,
-                                            sizeDp = 60,
+                                            sizeDp = 56,
                                             onClick = onTogglePlayPause
                                         )
                                         Box(
                                             modifier = Modifier
-                                                .size(46.dp)
+                                                .size(44.dp)
                                                 .clip(CircleShape)
                                                 .clickable(onClick = onNext)
                                                 .testTag("player_next_button"),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            SkipNextIcon(tint = skinPal.textPrimary, size = 24.dp)
+                                            SkipNextIcon(tint = skinPal.textPrimary, size = 23.dp)
                                         }
                                     }
 
                                     Box(
                                         modifier = Modifier
-                                            .size(46.dp)
+                                            .size(44.dp)
                                             .clip(CircleShape)
                                             .clickable { showQueueSheet = true }
                                             .testTag("player_queue_button")
                                             .semantics { role = Role.Button; contentDescription = "Open queue" },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        QueueIcon(tint = skinPal.textPrimary.copy(alpha = 0.85f), size = 21.dp)
+                                        QueueIcon(tint = skinPal.textPrimary.copy(alpha = 0.85f), size = 20.dp)
                                     }
                                 }
                             }
@@ -992,7 +992,7 @@ fun NowPlayingSheet(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             // Skin-specific Scrubber (Concave Bezier Arc for Arc Halo, Hairline for Editorial Mono, Waveform for others)
                             when (skin) {
@@ -1035,7 +1035,7 @@ fun NowPlayingSheet(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -1057,9 +1057,9 @@ fun NowPlayingSheet(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                            // Full Transport Controls styled for active skin
+                            // Full Transport Controls styled for active skin (compact vertical rhythm)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1077,18 +1077,18 @@ fun NowPlayingSheet(
                                         tint = if (playbackState.shuffleEnabled) {
                                             if (skin == PlayerSkinId.POP_STICKER) Color(0xFF14121F) else skinPal.accent
                                         } else skinPal.textMuted,
-                                        size = 21.dp
+                                        size = 20.dp
                                     )
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(52.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .clickable(onClick = onPrevious)
                                         .testTag("player_prev_button"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    SkipPrevIcon(tint = skinPal.textPrimary, size = 26.dp)
+                                    SkipPrevIcon(tint = skinPal.textPrimary, size = 25.dp)
                                 }
 
                                 SkinPlayPauseButton(
@@ -1096,19 +1096,19 @@ fun NowPlayingSheet(
                                     playBtnScale = playBtnScale,
                                     skin = skin,
                                     skinPal = skinPal,
-                                    sizeDp = 74,
+                                    sizeDp = 66,
                                     onClick = onTogglePlayPause
                                 )
 
                                 Box(
                                     modifier = Modifier
-                                        .size(52.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .clickable(onClick = onNext)
                                         .testTag("player_next_button"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    SkipNextIcon(tint = skinPal.textPrimary, size = 26.dp)
+                                    SkipNextIcon(tint = skinPal.textPrimary, size = 25.dp)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -1124,12 +1124,12 @@ fun NowPlayingSheet(
                                             if (skin == PlayerSkinId.POP_STICKER) Color(0xFF14121F) else skinPal.accent
                                         } else skinPal.textMuted,
                                         repeatOne = playbackState.repeatMode == Player.REPEAT_MODE_ONE,
-                                        size = 21.dp
+                                        size = 20.dp
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(20.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             // Utility Pills Row: Lyrics | EQ | Speed | Sleep
                             Row(
@@ -1195,7 +1195,7 @@ fun NowPlayingSheet(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                         }
                         }
                     }
@@ -1416,7 +1416,7 @@ private fun SkinToolPill(
             .background(bgColor)
             .border(if (skin == PlayerSkinId.POP_STICKER) 2.dp else 1.dp, borderColor, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 10.dp)
+            .padding(horizontal = 13.dp, vertical = 8.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)

@@ -23,6 +23,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -392,21 +393,55 @@ fun TewwApp(
                     AnimatedContent(
                         targetState = Pair(selectedTab, profileSubScreen),
                         transitionSpec = {
-                            val movingForward = targetState.first.index > initialState.first.index ||
-                                (targetState.first == initialState.first &&
-                                    targetState.second != ProfileSubScreen.NONE &&
-                                    initialState.second == ProfileSubScreen.NONE)
-                            val slideDelta = if (movingForward) 1 else -1
-                            (slideInHorizontally(
-                                animationSpec = tween(250, easing = FastOutSlowInEasing),
-                                initialOffsetX = { (it * 0.08f * slideDelta).toInt() }
-                            ) + fadeIn(tween(220, easing = FastOutSlowInEasing)))
-                                .togetherWith(
-                                    slideOutHorizontally(
-                                        animationSpec = tween(200, easing = FastOutSlowInEasing),
-                                        targetOffsetX = { (-it * 0.06f * slideDelta).toInt() }
-                                    ) + fadeOut(tween(160))
-                                )
+                            val silkEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                            val isSubScreenPush = targetState.first == initialState.first &&
+                                targetState.second != ProfileSubScreen.NONE &&
+                                initialState.second == ProfileSubScreen.NONE
+                            val isSubScreenPop = targetState.first == initialState.first &&
+                                targetState.second == ProfileSubScreen.NONE &&
+                                initialState.second != ProfileSubScreen.NONE
+
+                            when {
+                                isSubScreenPush -> {
+                                    (slideInHorizontally(tween(340, easing = silkEase)) { (it * 0.24f).toInt() } +
+                                        fadeIn(tween(260, easing = silkEase)) +
+                                        scaleIn(initialScale = 0.96f, animationSpec = tween(340, easing = silkEase)))
+                                        .togetherWith(
+                                            slideOutHorizontally(tween(300, easing = silkEase)) { (-it * 0.08f).toInt() } +
+                                                scaleOut(targetScale = 0.95f, animationSpec = tween(300, easing = silkEase)) +
+                                                fadeOut(tween(200))
+                                        )
+                                }
+                                isSubScreenPop -> {
+                                    (slideInHorizontally(tween(340, easing = silkEase)) { (-it * 0.10f).toInt() } +
+                                        scaleIn(initialScale = 0.95f, animationSpec = tween(340, easing = silkEase)) +
+                                        fadeIn(tween(260, easing = silkEase)))
+                                        .togetherWith(
+                                            slideOutHorizontally(tween(300, easing = silkEase)) { (it * 0.22f).toInt() } +
+                                                scaleOut(targetScale = 0.97f, animationSpec = tween(280, easing = silkEase)) +
+                                                fadeOut(tween(200))
+                                        )
+                                }
+                                else -> {
+                                    val slideDelta = if (targetState.first.index >= initialState.first.index) 1 else -1
+                                    (slideInHorizontally(
+                                        animationSpec = tween(310, easing = silkEase),
+                                        initialOffsetX = { (it * 0.10f * slideDelta).toInt() }
+                                    ) + scaleIn(
+                                        initialScale = 0.975f,
+                                        animationSpec = tween(310, easing = silkEase)
+                                    ) + fadeIn(tween(260, easing = silkEase)))
+                                        .togetherWith(
+                                            slideOutHorizontally(
+                                                animationSpec = tween(260, easing = silkEase),
+                                                targetOffsetX = { (-it * 0.07f * slideDelta).toInt() }
+                                            ) + scaleOut(
+                                                targetScale = 0.98f,
+                                                animationSpec = tween(260, easing = silkEase)
+                                            ) + fadeOut(tween(180))
+                                        )
+                                }
+                            }
                         },
                         label = "tabTransition"
                     ) { (tab, subScreen) ->
@@ -696,7 +731,7 @@ fun TewwApp(
                 }
             }
 
-            // Floating mini player (64dp pill) + 5-tab Floating pill bottom nav bar (68dp)
+            // Floating mini player (66dp pill) + 5-tab Floating pill bottom nav bar (66dp)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -706,11 +741,17 @@ fun TewwApp(
                 AnimatedVisibility(
                     visible = hasMiniPlayer && !isNowPlayingOpen,
                     enter = slideInVertically(
-                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
-                    ) { it } + fadeIn(tween(220)),
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 400f)
+                    ) { it / 2 } + scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = tween(260, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+                    ) + fadeIn(tween(220)),
                     exit = slideOutVertically(
                         animationSpec = tween(220, easing = FastOutSlowInEasing)
-                    ) { it } + fadeOut(tween(160))
+                    ) { it / 2 } + scaleOut(
+                        targetScale = 0.94f,
+                        animationSpec = tween(200)
+                    ) + fadeOut(tween(160))
                 ) {
                     Column {
                         FloatingMiniPlayer(
@@ -718,20 +759,21 @@ fun TewwApp(
                             onOpenNowPlaying = viewModel::openNowPlaying,
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onNextTrack = viewModel::nextTrack,
+                            onPreviousTrack = viewModel::previousTrack,
                             dynamicPalette = activeMusicPalette
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
 
                 AnimatedVisibility(
                     visible = !isNowPlayingOpen,
                     enter = slideInVertically(
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
-                    ) { it } + fadeIn(tween(200)),
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 410f)
+                    ) { it } + fadeIn(tween(220)),
                     exit = slideOutVertically(
-                        animationSpec = tween(200, easing = FastOutSlowInEasing)
-                    ) { it } + fadeOut(tween(140))
+                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                    ) { it } + fadeOut(tween(150))
                 ) {
                     FloatingPillNavBar(
                         selectedTab = selectedTab,
@@ -744,21 +786,21 @@ fun TewwApp(
                 }
             }
 
-            // Silky spring-physics Slide-up Full Player
+            // Silky spring-physics Slide-up Full Cover Player
             AnimatedVisibility(
                 visible = isNowPlayingOpen && playbackState.currentSong != null,
                 enter = slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f)
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 350f)
                 ) { it } + scaleIn(
-                    initialScale = 0.96f,
-                    animationSpec = tween(260, easing = FastOutSlowInEasing)
-                ) + fadeIn(tween(220)),
+                    initialScale = 0.93f,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f)
+                ) + fadeIn(tween(240, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))),
                 exit = slideOutVertically(
-                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                    animationSpec = tween(280, easing = CubicBezierEasing(0.32f, 0f, 0.67f, 0f))
                 ) { it } + scaleOut(
-                    targetScale = 0.96f,
-                    animationSpec = tween(220)
-                ) + fadeOut(tween(180))
+                    targetScale = 0.94f,
+                    animationSpec = tween(240)
+                ) + fadeOut(tween(190))
             ) {
                 NowPlayingSheet(
                     playbackState = playbackState,

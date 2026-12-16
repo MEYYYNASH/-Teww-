@@ -465,7 +465,7 @@ fun ConcaveBezierArcScrubber(
     onScrubFraction: (Float) -> Unit,
     onScrubFinished: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 56.dp
+    height: Dp = 44.dp
 ) {
     var dragFrac by remember { mutableFloatStateOf(progressFraction) }
     val clampedProgress = progressFraction.coerceIn(0f, 1f)
@@ -592,7 +592,7 @@ fun PopStickerScrubber(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(26.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val pad = 12.dp.toPx()
@@ -701,7 +701,7 @@ fun EditorialHairlineScrubber(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(24.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val pad = 6.dp.toPx()

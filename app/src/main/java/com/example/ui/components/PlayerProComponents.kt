@@ -312,7 +312,7 @@ fun WaveformScrubber(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(38.dp)
             .pointerInput(trackSeed) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
