@@ -305,8 +305,8 @@ fun ReleasesScreen(
             }
         }
 
-        // Built-in v2.9.0 Release Highlights Card
-        item(key = "releases_v290_highlights") {
+        // Built-in v2.10.0 Release Highlights Card
+        item(key = "releases_v2100_highlights") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -314,14 +314,14 @@ fun ReleasesScreen(
                     .background(c.card)
                     .border(1.dp, c.accent.copy(alpha = 0.42f), RoundedCornerShape(26.dp))
                     .padding(20.dp)
-                    .testTag("release_v290_notes_card")
+                    .testTag("release_v2100_notes_card")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatusPill(label = "v${BuildConfig.VERSION_NAME}", bgColor = c.accent, textColor = c.onAccent)
-                    StatusPill(label = "Optical Glass + Lyrics", bgColor = c.softTint, textColor = c.accent)
+                    StatusPill(label = "Welcome + Optical Glass", bgColor = c.softTint, textColor = c.accent)
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -331,10 +331,10 @@ fun ReleasesScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• Optical Liquid Glass Playback Controls: live Blur Radius (0–40dp) & Glass Opacity (35–98%) sliders inside Now Playing with Crystal/Liquid/Deep Frost presets, refracted mini-player, and 120Hz Performance Mode\n" +
+                    text = "• First-User Welcome Showcase (8.5s): 3-chapter Optical Liquid Glass welcome tour on first launch with animated wave emblem, studio audio visualizer, Khmer lyric showcase, quick theme switcher (Midnight, AMOLED, Light), countdown Skip & Profile replay\n" +
+                        "• Optical Liquid Glass Playback Controls: live Blur Radius (0–40dp) & Glass Opacity (35–98%) sliders inside Now Playing with Crystal/Liquid/Deep Frost presets, refracted mini-player, and 120Hz Performance Mode\n" +
                         "• Lyrics Tags & Dedicated Lyrics Tab: every song with synced .lrc or plain lyrics displays a clear LRC/LYRICS pill badge across Library & Up Next, plus a dedicated Lyrics tab for instant filtering\n" +
-                        "• Mood Sound Lab Presets: 1-tap Slowed + Reverb, Super Slowed, Nightcore, Vocal Study, and Original presets combining tempo, pitch, and spatial hall reverb\n" +
-                        "• Includes full Pro Audio Engine (5/10-band EQ, Per-Device Profiles, A–B Loop, 8s Sleep Fade), 1080p MP4 Lyric Video Share Studio, and 5 Theme-Synced Widgets",
+                        "• Mood Sound Lab Presets & Pro Audio Engine: 1-tap Slowed + Reverb, Super Slowed, Nightcore, and Vocal Study modes alongside 5/10-band EQ, 1080p MP4 Share Studio, and 5 Theme-Synced Widgets",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted
                 )

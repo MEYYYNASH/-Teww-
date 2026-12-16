@@ -31,6 +31,7 @@ import com.example.playback.SpectrumFftMath
 import com.example.playback.TewwAudioEffectsEngine
 import com.example.ui.LibrarySubTab
 import com.example.ui.components.MoodSoundPreset
+import com.example.ui.screens.TewwWelcomeTimeline
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
@@ -662,5 +663,25 @@ class ExampleUnitTest {
         assertEquals(1.25f, MoodSoundPreset.NIGHTCORE.speed, 0.001f)
         assertEquals(1.0f, MoodSoundPreset.ORIGINAL.speed, 0.001f)
         assertTrue(LibrarySubTab.entries.contains(LibrarySubTab.LYRICS))
+    }
+
+    @Test
+    fun welcomeTimelineStaysWithinSevenToTenSecondsAndTracksChapters() {
+        val total = TewwWelcomeTimeline.DEFAULT_DURATION_MS
+        assertTrue(total in 7_000L..10_000L)
+        assertEquals(0, TewwWelcomeTimeline.chapterIndexAt(0L, total))
+        assertEquals(1, TewwWelcomeTimeline.chapterIndexAt(3_200L, total))
+        assertEquals(2, TewwWelcomeTimeline.chapterIndexAt(6_400L, total))
+        assertEquals(2, TewwWelcomeTimeline.chapterIndexAt(total, total))
+
+        assertEquals(9, TewwWelcomeTimeline.remainingSecondsAt(0L, total))
+        assertEquals(6, TewwWelcomeTimeline.remainingSecondsAt(3_000L, total))
+        assertEquals(1, TewwWelcomeTimeline.remainingSecondsAt(total, total))
+
+        assertEquals(0f, TewwWelcomeTimeline.chapterProgressAt(0L, 1, total), 0.01f)
+        assertEquals(1f, TewwWelcomeTimeline.chapterProgressAt(total, 2, total), 0.01f)
+
+        assertTrue(GitHubUpdateChecker.isNewerVersion("2.10.0", "2.9.0"))
+        assertTrue(GitHubUpdateChecker.isSameVersion("v2.10.0", "2.10.0"))
     }
 }

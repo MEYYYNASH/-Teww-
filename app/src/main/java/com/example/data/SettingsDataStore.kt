@@ -86,6 +86,7 @@ data class UserPreferences(
     val performanceModeEnabled: Boolean = false,
     val autoPlayOnHeadsetConnect: Boolean = false,
     val floatingMiniLyricsEnabled: Boolean = false,
+    val hasCompletedWelcome: Boolean = false,
     val navBarStyle: NavBarStyle = NavBarStyle.SPLIT_PILL,
     val navLabelMode: NavLabelMode = NavLabelMode.AUTO,
     val navHighlightStyle: NavHighlightStyle = NavHighlightStyle.LIQUID_CIRCLE,
@@ -157,6 +158,7 @@ class SettingsDataStore(private val context: Context) {
         val EQ_LOUDNESS_GAIN_MB = intPreferencesKey("eq_loudness_target_mb_v1")
         val PER_DEVICE_EQ_JSON = stringPreferencesKey("per_device_eq_profiles_json_v1")
         val RESUME_SNAPSHOT_JSON = stringPreferencesKey("playback_resume_snapshot_v1")
+        val HAS_COMPLETED_WELCOME = booleanPreferencesKey("has_completed_welcome_v1")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.tewwDataStore.data.map { prefs ->
@@ -208,6 +210,7 @@ class SettingsDataStore(private val context: Context) {
             performanceModeEnabled = prefs[Keys.PERFORMANCE_MODE] ?: false,
             autoPlayOnHeadsetConnect = prefs[Keys.AUTO_PLAY_HEADSET] ?: false,
             floatingMiniLyricsEnabled = prefs[Keys.FLOATING_MINI_LYRICS] ?: false,
+            hasCompletedWelcome = prefs[Keys.HAS_COMPLETED_WELCOME] ?: false,
             navBarStyle = NavBarStyle.fromId(prefs[Keys.NAV_BAR_STYLE]),
             navLabelMode = NavLabelMode.fromId(prefs[Keys.NAV_LABEL_MODE]),
             navHighlightStyle = NavHighlightStyle.fromId(prefs[Keys.NAV_HIGHLIGHT_STYLE]),
@@ -299,6 +302,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setFloatingMiniLyricsEnabled(enabled: Boolean) {
         context.tewwDataStore.edit { it[Keys.FLOATING_MINI_LYRICS] = enabled }
+    }
+
+    suspend fun setHasCompletedWelcome(completed: Boolean) {
+        context.tewwDataStore.edit { it[Keys.HAS_COMPLETED_WELCOME] = completed }
     }
 
     suspend fun setNavBarStyle(style: NavBarStyle) {
