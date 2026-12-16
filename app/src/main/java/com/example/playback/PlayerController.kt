@@ -9,7 +9,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import android.os.Bundle
 import com.example.data.local.SongEntity
+import com.example.widget.TewwPlayerWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +35,7 @@ data class PlaybackUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
     val isBuffering: Boolean = false,
     val errorMessage: String? = null
 )
@@ -40,7 +43,8 @@ data class PlaybackUiState(
 class PlayerController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val onTrackStarted: (Long) -> Unit = {}
+    private val onTrackStarted: (Long) -> Unit = {},
+    private val onAutoTrackChanged: () -> Unit = {}
 ) {
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -71,6 +75,9 @@ class PlayerController(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val ctrl = controller ?: return
             syncCurrentTrackFromController(ctrl)
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                onAutoTrackChanged()
+            }
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -82,7 +89,12 @@ class PlayerController(
         }
 
         override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
-            _state.update { it.copy(playbackSpeed = playbackParameters.speed) }
+            _state.update {
+                it.copy(
+                    playbackSpeed = playbackParameters.speed,
+                    playbackPitch = playbackParameters.pitch
+                )
+            }
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -243,8 +255,24 @@ class PlayerController(
 
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
-        controller?.setPlaybackSpeed(clamped)
+        val currentPitch = _state.value.playbackPitch
+        controller?.setPlaybackParameters(
+            androidx.media3.common.PlaybackParameters(clamped, currentPitch)
+        )
         _state.update { it.copy(playbackSpeed = clamped) }
+    }
+
+    fun setPlaybackPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(0.75f, 1.25f)
+        val currentSpeed = _state.value.playbackSpeed
+        controller?.setPlaybackParameters(
+            androidx.media3.common.PlaybackParameters(currentSpeed, clamped)
+        )
+        _state.update { it.copy(playbackPitch = clamped) }
+    }
+
+    fun setVolume(volume: Float) {
+        controller?.volume = volume.coerceIn(0f, 1f)
     }
 
     fun refreshSongMetadata(updatedSongs: List<SongEntity>) {
@@ -363,10 +391,14 @@ class PlayerController(
     }
 
     private fun SongEntity.toMediaItem(): MediaItem {
+        val extras = Bundle().apply {
+            artworkPath?.let { putString(PlaybackService.EXTRA_ARTWORK_PATH, it) }
+        }
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album.ifBlank { "TEWW Music" })
+            .setExtras(extras)
 
         artworkPath?.let { path ->
             if (path.startsWith("http://", ignoreCase = true) ||

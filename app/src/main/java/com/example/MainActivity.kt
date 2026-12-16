@@ -2,6 +2,8 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,6 +19,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -68,11 +71,11 @@ import com.example.ui.SearchSubTab
 import com.example.ui.TewwTab
 import com.example.ui.TewwViewModel
 import com.example.ui.components.AddToListDialog
+import com.example.ui.components.AudioTagAndArtworkEditorDialog
 import com.example.ui.components.ConfirmClearLibraryDialog
 import com.example.ui.components.ConfirmRemoveSongDialog
 import com.example.ui.components.CreatePlaylistDialog
 import com.example.ui.components.DownloadQueueSheet
-import com.example.ui.components.EditMetadataDialog
 import com.example.ui.components.EditorialToastHost
 import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.FloatingPillNavBar
@@ -92,6 +95,8 @@ import com.example.ui.screens.TewwSplashScreen
 import com.example.ui.screens.YouTubeScreen
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.TewwAppTheme
+import com.example.ui.theme.TewwGlassBackdrop
+import com.example.widget.TewwPlayerWidgetProvider
 import java.net.URLEncoder
 
 class MainActivity : ComponentActivity() {
@@ -148,6 +153,8 @@ fun TewwApp(
     val eqHardwareInfo by viewModel.eqHardwareInfo.collectAsStateWithLifecycle()
     val selfHostedState by viewModel.selfHostedState.collectAsStateWithLifecycle()
     val sleepTimerSeconds by viewModel.sleepTimerSeconds.collectAsStateWithLifecycle()
+    val sleepTimerEndOfTrack by viewModel.sleepTimerEndOfTrack.collectAsStateWithLifecycle()
+    val lyricsFetchState by viewModel.lyricsFetchState.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
@@ -157,6 +164,7 @@ fun TewwApp(
     var songToRemove by remember { mutableStateOf<SongEntity?>(null) }
     var songToAddToList by remember { mutableStateOf<SongEntity?>(null) }
     var songToEditMeta by remember { mutableStateOf<SongEntity?>(null) }
+    var pendingEditedArtworkPath by remember { mutableStateOf<String?>(null) }
     var lrcTargetSongId by remember { mutableStateOf<Long?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showClearLibraryDialog by remember { mutableStateOf(false) }
@@ -245,6 +253,17 @@ fun TewwApp(
         }
     }
 
+    // Zero-permission Android Photo Picker for custom cover art in Tag Editor
+    val coverPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importArtworkUriForEditor(uri) { savedPath ->
+                pendingEditedArtworkPath = savedPath
+            }
+        }
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(snackbarMessage) {
@@ -306,16 +325,12 @@ fun TewwApp(
         latest?.takeIf { it.isNewerThanInstalled }
     }
 
-    TewwAppTheme(darkMode = preferences.darkMode) {
+    TewwAppTheme(glassTheme = preferences.glassTheme) {
         val c = LocalTewwColors.current
         val hasMiniPlayer = playbackState.currentSong != null
         val bottomContentPadding = if (hasMiniPlayer) 184.dp else 112.dp
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(c.bg)
-        ) {
+        TewwGlassBackdrop {
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -594,7 +609,19 @@ fun TewwApp(
                                 onOpenDownloads = { viewModel.openProfileSubScreen(ProfileSubScreen.DOWNLOADS) },
                                 onOpenSelfHosted = { viewModel.openProfileSubScreen(ProfileSubScreen.SELF_HOSTED) },
                                 onScanFolder = { folderPickerLauncher.launch(null) },
-                                onToggleDarkMode = viewModel::setDarkMode,
+                                onSelectGlassTheme = viewModel::setGlassTheme,
+                                onToggleGaplessPlayback = viewModel::setGaplessPlayback,
+                                onSelectCrossfadeSeconds = viewModel::setCrossfadeSeconds,
+                                onPinMiniPlayerWidget = {
+                                    val pinned = requestPinMiniPlayerWidget(context)
+                                    viewModel.showToast(
+                                        if (pinned) {
+                                            "Pin prompt opened for TEWW Mini Player widget"
+                                        } else {
+                                            "Long-press your home screen → Widgets → TEWW Mini Player"
+                                        }
+                                    )
+                                },
                                 onToggleSaveCopy = viewModel::setSaveCopyToLibrary,
                                 onToggleExportToMusicFolder = viewModel::setExportToMusicFolder,
                                 onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,
@@ -654,20 +681,32 @@ fun TewwApp(
                     playbackState = playbackState,
                     keepScreenAwake = preferences.keepScreenAwakeInPlayer,
                     sleepTimerSeconds = sleepTimerSeconds,
+                    sleepTimerEndOfTrack = sleepTimerEndOfTrack,
+                    crossfadeSeconds = preferences.crossfadeSeconds,
+                    gaplessPlayback = preferences.gaplessPlayback,
                     eqSettings = preferences.eqSettings,
                     eqHardwareInfo = eqHardwareInfo,
+                    lyricsFetchState = lyricsFetchState,
                     onClose = viewModel::closeNowPlaying,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onNext = viewModel::nextTrack,
                     onPrevious = viewModel::previousTrack,
                     onSeekTo = viewModel::seekTo,
                     onToggleLike = viewModel::toggleLike,
+                    onRequestEditTags = { song ->
+                        pendingEditedArtworkPath = null
+                        songToEditMeta = song
+                    },
                     onToggleShuffle = viewModel::toggleShuffle,
                     onCycleRepeat = viewModel::cycleRepeatMode,
                     onSelectQueueIndex = viewModel::playQueueIndex,
                     onSelectSpeed = viewModel::setPlaybackSpeed,
+                    onSelectPitch = viewModel::setPlaybackPitch,
+                    onSelectCrossfadeSeconds = viewModel::setCrossfadeSeconds,
+                    onToggleGapless = viewModel::setGaplessPlayback,
                     onSetSleepTimer = viewModel::setSleepTimer,
                     onUpdateEqSettings = viewModel::updateEqSettings,
+                    onFetchLyricsOnline = viewModel::fetchLyricsOnline,
                     onSaveSongLyrics = viewModel::saveSongLyrics,
                     onPickLrcFileForSong = { songId ->
                         lrcTargetSongId = songId
@@ -758,13 +797,32 @@ fun TewwApp(
         }
 
         songToEditMeta?.let { song ->
-            EditMetadataDialog(
+            AudioTagAndArtworkEditorDialog(
                 song = song,
-                onSave = { title, artist, album ->
-                    viewModel.updateSongMetadata(song.id, title, artist, album)
+                pendingArtworkPath = pendingEditedArtworkPath,
+                onPickCoverPhoto = {
+                    coverPhotoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onClearPendingArtwork = { pendingEditedArtworkPath = null },
+                onSave = { title, artist, album, year, genre, artworkPath ->
+                    viewModel.updateSongFullTags(
+                        songId = song.id,
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        year = year,
+                        genre = genre,
+                        artworkPath = artworkPath
+                    )
+                    pendingEditedArtworkPath = null
                     songToEditMeta = null
                 },
-                onDismiss = { songToEditMeta = null }
+                onDismiss = {
+                    pendingEditedArtworkPath = null
+                    songToEditMeta = null
+                }
             )
         }
 
@@ -852,6 +910,16 @@ private fun readFileNameWithoutExt(context: Context, uri: Uri): String? = runCat
 private fun openYouTubeSearch(context: Context, query: String) {
     val encoded = URLEncoder.encode(query.ifBlank { "music" }, "UTF-8")
     openExternalUrl(context, "https://www.youtube.com/results?search_query=$encoded")
+}
+
+private fun requestPinMiniPlayerWidget(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+    val appWidgetManager = AppWidgetManager.getInstance(context) ?: return false
+    if (!appWidgetManager.isRequestPinAppWidgetSupported) return false
+    val provider = ComponentName(context, TewwPlayerWidgetProvider::class.java)
+    return runCatching {
+        appWidgetManager.requestPinAppWidget(provider, null, null)
+    }.getOrDefault(false)
 }
 
 private fun openExternalUrl(context: Context, url: String) {

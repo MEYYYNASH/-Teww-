@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,14 +66,17 @@ import com.example.data.EqSettings
 import com.example.data.local.SongEntity
 import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
+import com.example.ui.LyricsFetchUiState
 import com.example.ui.components.ChevronDownIcon
 import com.example.ui.components.CoverArtThumb
+import com.example.ui.components.EditIcon
 import com.example.ui.components.EqualizerBottomSheet
 import com.example.ui.components.EqualizerIcon
 import com.example.ui.components.HeartIcon
 import com.example.ui.components.LyricsEditorDialog
 import com.example.ui.components.PauseIcon
 import com.example.ui.components.PlayIcon
+import com.example.ui.components.PlaybackSpeedAndCrossfadeSheet
 import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.QueueIcon
 import com.example.ui.components.RepeatIcon
@@ -86,33 +90,42 @@ import com.example.ui.components.WaveformScrubber
 import com.example.ui.components.formatDurationMs
 import com.example.ui.components.rememberArtworkGlowPalette
 import com.example.ui.theme.LocalTewwColors
-
-private val SPEED_STEPS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+import com.example.ui.theme.tewwGlassSurface
 
 /**
- * Full-screen slide-up player with dynamic album-art color glow, interactive Canvas waveform
- * scrubber, synced `.lrc` lyrics viewer, built-in 5-band Equalizer & Bass Boost sheet,
- * Shuffle, Repeat, Queue view, Sleep Timer, and Playback Speed.
+ * Full-screen slide-up glass player with opaque ambient backdrop, dynamic album-art color glow,
+ * interactive Canvas waveform scrubber, auto-fetching synced `.lrc` lyrics (LRCLIB),
+ * built-in 5-band Equalizer & Bass Boost, granular Speed/Pitch/Crossfade/Gapless sheet,
+ * Sleep Timer with fade-out & End-of-Track, and one-tap Audio Tag & Cover Art editor.
  */
 @Composable
 fun NowPlayingSheet(
     playbackState: PlaybackUiState,
     keepScreenAwake: Boolean,
     sleepTimerSeconds: Int?,
+    sleepTimerEndOfTrack: Boolean,
+    crossfadeSeconds: Int,
+    gaplessPlayback: Boolean,
     eqSettings: EqSettings,
     eqHardwareInfo: EqHardwareInfo,
+    lyricsFetchState: LyricsFetchUiState,
     onClose: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onToggleLike: (SongEntity) -> Unit,
+    onRequestEditTags: (SongEntity) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onSelectQueueIndex: (Int) -> Unit,
     onSelectSpeed: (Float) -> Unit,
+    onSelectPitch: (Float) -> Unit,
+    onSelectCrossfadeSeconds: (Int) -> Unit,
+    onToggleGapless: (Boolean) -> Unit,
     onSetSleepTimer: (Int) -> Unit,
     onUpdateEqSettings: (EqSettings) -> Unit,
+    onFetchLyricsOnline: (SongEntity, Boolean) -> Unit,
     onSaveSongLyrics: (Long, String) -> Unit,
     onPickLrcFileForSong: (Long) -> Unit
 ) {
@@ -123,12 +136,25 @@ fun NowPlayingSheet(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
     var showEqSheet by remember { mutableStateOf(false) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
     var showLyricsView by remember(song.id) { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
+
+    val songLyricsKey = "${song.id}_${song.title}_${song.artist}"
+    val effectiveLyrics = song.lyricsText?.takeIf { it.isNotBlank() }
+        ?: lyricsFetchState.liveLyricsBySongKey[songLyricsKey]
+
+    // Auto-fetch synced lyrics from LRCLIB the first time the user opens Lyrics for a track without lyrics
+    LaunchedEffect(showLyricsView, songLyricsKey, effectiveLyrics) {
+        if (showLyricsView && effectiveLyrics.isNullOrBlank()) {
+            onFetchLyricsOnline(song, false)
+        }
+    }
 
     BackHandler(onBack = {
         when {
             showLyricsEditor -> showLyricsEditor = false
+            showSpeedSheet -> showSpeedSheet = false
             showEqSheet -> showEqSheet = false
             showQueueSheet -> showQueueSheet = false
             showTimerDialog -> showTimerDialog = false
@@ -166,8 +192,8 @@ fun NowPlayingSheet(
 
     val backdropColors = remember(glowPalette, c.bg, c.isDark) {
         listOf(
-            glowPalette.primaryGlow.copy(alpha = if (c.isDark) 0.28f else 0.16f),
-            glowPalette.secondaryGlow.copy(alpha = if (c.isDark) 0.12f else 0.08f),
+            glowPalette.primaryGlow.copy(alpha = if (c.isDark) 0.30f else 0.18f),
+            glowPalette.secondaryGlow.copy(alpha = if (c.isDark) 0.14f else 0.08f),
             c.bg
         )
     }
@@ -187,10 +213,12 @@ fun NowPlayingSheet(
         playbackState.positionMs
     }
 
-    val speedLabel = if (playbackState.playbackSpeed == 1.0f) {
+    val speedLabel = if (playbackState.playbackSpeed == 1.0f && crossfadeSeconds == 0) {
         "1.0\u00D7"
-    } else {
+    } else if (playbackState.playbackSpeed != 1.0f) {
         "${String.format(java.util.Locale.US, "%.2f", playbackState.playbackSpeed).trimEnd('0').trimEnd('.')}\u00D7"
+    } else {
+        "CF ${crossfadeSeconds}s"
     }
 
     Box(
@@ -243,13 +271,16 @@ fun NowPlayingSheet(
                         style = MaterialTheme.typography.labelSmall,
                         color = c.muted
                     )
-                    if (song.formatLabel.isNotBlank()) {
-                        Text(
-                            text = if (song.id < 0L) "STREAM \u00B7 ${song.formatLabel}" else "OFFLINE \u00B7 ${song.formatLabel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = glowPalette.primaryGlow
-                        )
+                    val metaBadge = buildString {
+                        append(if (song.id < 0L) "STREAM" else "OFFLINE")
+                        if (song.formatLabel.isNotBlank()) append(" \u00B7 ${song.formatLabel}")
+                        if (crossfadeSeconds > 0) append(" \u00B7 CF ${crossfadeSeconds}s")
                     }
+                    Text(
+                        text = metaBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = glowPalette.primaryGlow
+                    )
                 }
 
                 Box(
@@ -270,7 +301,7 @@ fun NowPlayingSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Cover Art with Dynamic Ambient Glow OR Synced Lyrics Panel
+            // Cover Art with Dynamic Ambient Glow OR Auto-Fetching Synced Lyrics Panel
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -300,10 +331,13 @@ fun NowPlayingSheet(
                 ) { lyricsMode ->
                     if (lyricsMode) {
                         SyncedLyricsPanel(
-                            rawLyrics = song.lyricsText,
+                            rawLyrics = effectiveLyrics,
                             positionMs = playbackState.positionMs,
                             accentColor = glowPalette.primaryGlow,
                             canSaveForSong = song.id > 0L,
+                            isFetchingLyrics = lyricsFetchState.isFetching,
+                            lyricsStatusMessage = lyricsFetchState.statusMessage,
+                            onAutoFetchLyrics = { onFetchLyricsOnline(song, true) },
                             onSeekTo = onSeekTo,
                             onPickLrcFile = { onPickLrcFileForSong(song.id) },
                             onOpenEditor = { showLyricsEditor = true }
@@ -322,7 +356,7 @@ fun NowPlayingSheet(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Serif title, muted artist below, and heart button
+            // Title, artist/album/year subtitle, Tag Editor button, and Heart button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -336,8 +370,17 @@ fun NowPlayingSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    val subLine = buildString {
+                        append(song.artist)
+                        if (song.album.isNotBlank() && !song.album.equals("TEWW Music", ignoreCase = true)) {
+                            append(" \u00B7 ${song.album}")
+                        }
+                        if (song.year.isNotBlank()) {
+                            append(" (${song.year})")
+                        }
+                    }
                     Text(
-                        text = song.artist,
+                        text = subLine,
                         style = MaterialTheme.typography.bodyLarge,
                         color = c.muted,
                         maxLines = 1,
@@ -345,9 +388,24 @@ fun NowPlayingSheet(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 if (song.id > 0L) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable { onRequestEditTags(song) }
+                            .testTag("player_edit_tags_button")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Edit tags and cover art"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EditIcon(tint = c.muted, size = 19.dp)
+                    }
+
                     Box(
                         modifier = Modifier
                             .size(48.dp)
@@ -453,7 +511,9 @@ fun NowPlayingSheet(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(c.accent)
+                        .background(
+                            Brush.linearGradient(listOf(c.accent, c.accentSecondary))
+                        )
                         .clickable(onClick = onTogglePlayPause)
                         .testTag("player_play_pause_button")
                         .semantics {
@@ -507,7 +567,7 @@ fun NowPlayingSheet(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Player Utility Pills: Lyrics | EQ | Speed | Sleep Timer
+            // Frosted Glass Player Utility Pills: Lyrics | EQ | Speed & CF | Sleep Timer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -515,13 +575,13 @@ fun NowPlayingSheet(
             ) {
                 PlayerToolPill(
                     label = if (showLyricsView) "Cover" else "Lyrics",
-                    active = showLyricsView || !song.lyricsText.isNullOrBlank(),
+                    active = showLyricsView || !effectiveLyrics.isNullOrBlank(),
                     onClick = { showLyricsView = !showLyricsView },
                     testTag = "player_lyrics_button"
                 )
 
                 PlayerToolPill(
-                    label = if (eqSettings.enabled) "EQ · ${eqSettings.presetName}" else "EQ",
+                    label = if (eqSettings.enabled) "EQ \u00B7 ${eqSettings.presetName}" else "EQ",
                     active = eqSettings.enabled,
                     leadingIcon = {
                         EqualizerIcon(
@@ -535,27 +595,30 @@ fun NowPlayingSheet(
 
                 PlayerToolPill(
                     label = speedLabel,
-                    active = playbackState.playbackSpeed != 1.0f,
-                    onClick = {
-                        val idx = SPEED_STEPS.indexOfFirst { kotlin.math.abs(it - playbackState.playbackSpeed) < 0.05f }
-                        val next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.size]
-                        onSelectSpeed(next)
-                    },
+                    active = playbackState.playbackSpeed != 1.0f ||
+                        playbackState.playbackPitch != 1.0f ||
+                        crossfadeSeconds > 0,
+                    onClick = { showSpeedSheet = true },
                     testTag = "player_speed_button"
                 )
 
-                val timerLabel = if (sleepTimerSeconds != null) {
-                    val m = sleepTimerSeconds / 60
-                    val s = sleepTimerSeconds % 60
-                    "$m:${s.toString().padStart(2, '0')}"
-                } else "Sleep"
+                val timerActive = sleepTimerEndOfTrack || sleepTimerSeconds != null
+                val timerLabel = when {
+                    sleepTimerEndOfTrack -> "End"
+                    sleepTimerSeconds != null -> {
+                        val m = sleepTimerSeconds / 60
+                        val s = sleepTimerSeconds % 60
+                        "$m:${s.toString().padStart(2, '0')}"
+                    }
+                    else -> "Sleep"
+                }
 
                 PlayerToolPill(
                     label = timerLabel,
-                    active = sleepTimerSeconds != null,
+                    active = timerActive,
                     leadingIcon = {
                         TimerIcon(
-                            tint = if (sleepTimerSeconds != null) c.accent else c.muted,
+                            tint = if (timerActive) c.accent else c.muted,
                             size = 15.dp
                         )
                     },
@@ -584,11 +647,26 @@ fun NowPlayingSheet(
                 onDismiss = { showEqSheet = false }
             )
         }
+
+        if (showSpeedSheet) {
+            PlaybackSpeedAndCrossfadeSheet(
+                playbackSpeed = playbackState.playbackSpeed,
+                playbackPitch = playbackState.playbackPitch,
+                crossfadeSeconds = crossfadeSeconds,
+                gaplessPlayback = gaplessPlayback,
+                onSelectSpeed = onSelectSpeed,
+                onSelectPitch = onSelectPitch,
+                onSelectCrossfadeSeconds = onSelectCrossfadeSeconds,
+                onToggleGapless = onToggleGapless,
+                onDismiss = { showSpeedSheet = false }
+            )
+        }
     }
 
     if (showTimerDialog) {
         SleepTimerDialog(
             remainingSeconds = sleepTimerSeconds,
+            endOfTrackActive = sleepTimerEndOfTrack,
             onSelectMinutes = onSetSleepTimer,
             onDismiss = { showTimerDialog = false }
         )
@@ -596,7 +674,7 @@ fun NowPlayingSheet(
 
     if (showLyricsEditor && song.id > 0L) {
         LyricsEditorDialog(
-            initialLyrics = song.lyricsText.orEmpty(),
+            initialLyrics = effectiveLyrics.orEmpty(),
             songTitle = song.title,
             onPickLrcFile = {
                 showLyricsEditor = false
@@ -622,9 +700,16 @@ private fun PlayerToolPill(
     val c = LocalTewwColors.current
     Row(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(if (active) c.softTint else c.card.copy(alpha = 0.72f))
-            .border(1.dp, if (active) c.accent else c.border, CircleShape)
+            .then(
+                if (active) {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(c.softTint)
+                        .border(1.dp, c.accent, CircleShape)
+                } else {
+                    Modifier.tewwGlassSurface(colors = c, shape = CircleShape)
+                }
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(testTag),
@@ -638,8 +723,7 @@ private fun PlayerToolPill(
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = if (active) c.accent else c.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1
         )
     }
 }

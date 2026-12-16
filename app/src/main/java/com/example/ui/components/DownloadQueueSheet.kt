@@ -89,7 +89,7 @@ fun DownloadQueueSheet(
                 )
                 .testTag("download_queue_sheet"),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = c.card,
+            color = c.cardOpaque,
             border = BorderStroke(1.dp, c.border)
         ) {
             Column(

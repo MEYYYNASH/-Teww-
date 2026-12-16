@@ -32,6 +32,20 @@ interface TewwDao {
     @Query("UPDATE songs SET title = :title, artist = :artist, album = :album WHERE id = :songId")
     suspend fun updateSongMetadata(songId: Long, title: String, artist: String, album: String)
 
+    @Query(
+        "UPDATE songs SET title = :title, artist = :artist, album = :album, " +
+            "year = :year, genre = :genre, artworkPath = :artworkPath WHERE id = :songId"
+    )
+    suspend fun updateSongFullTags(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        year: String,
+        genre: String,
+        artworkPath: String?
+    )
+
     @Query("UPDATE songs SET lyricsText = :lyrics WHERE id = :songId")
     suspend fun updateSongLyrics(songId: Long, lyrics: String?)
 

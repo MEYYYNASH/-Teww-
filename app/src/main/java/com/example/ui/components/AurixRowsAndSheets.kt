@@ -284,7 +284,7 @@ fun TracklistImportSheet(
                     onClick = {}
                 ),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = c.card,
+            color = c.cardOpaque,
             border = BorderStroke(1.dp, c.border)
         ) {
             Column(
@@ -651,34 +651,77 @@ fun CreatePlaylistDialog(
 @Composable
 fun SleepTimerDialog(
     remainingSeconds: Int?,
+    endOfTrackActive: Boolean = false,
     onSelectMinutes: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val c = LocalTewwColors.current
-    val presets = listOf(10, 15, 30, 45, 60)
+    val presets = listOf(5, 15, 30, 45, 60)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = c.card,
+        containerColor = c.cardOpaque,
         shape = RoundedCornerShape(28.dp),
         title = {
-            Text(
-                text = "Sleep timer",
-                style = MaterialTheme.typography.titleLarge,
-                color = c.text
-            )
+            Column {
+                Text(
+                    text = "Sleep Timer",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.text
+                )
+                Text(
+                    text = "Smooth 5-second volume fade-out before pausing",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.muted
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (remainingSeconds != null) {
+                if (endOfTrackActive) {
+                    Text(
+                        text = "Active: Pausing when current track finishes",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.accent
+                    )
+                } else if (remainingSeconds != null) {
                     val mins = remainingSeconds / 60
                     val secs = remainingSeconds % 60
                     Text(
                         text = "Pausing playback in ${mins}:${secs.toString().padStart(2, '0')}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = c.accent
                     )
                 }
+
+                // End of current track option
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (endOfTrackActive) c.softTint else c.bg)
+                        .border(
+                            1.dp,
+                            if (endOfTrackActive) c.accent else c.border,
+                            RoundedCornerShape(16.dp)
+                        )
+                        .clickable {
+                            onSelectMinutes(-1)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("sleep_timer_end_of_track"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "End of current track",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (endOfTrackActive) c.accent else c.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChevronRightIcon(tint = if (endOfTrackActive) c.accent else c.muted, size = 16.dp)
+                }
+
                 presets.forEach { mins ->
                     Row(
                         modifier = Modifier
@@ -702,7 +745,7 @@ fun SleepTimerDialog(
                         ChevronRightIcon(tint = c.muted, size = 16.dp)
                     }
                 }
-                if (remainingSeconds != null) {
+                if (remainingSeconds != null || endOfTrackActive) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -759,7 +802,7 @@ fun QueueBottomSheet(
                     onClick = {}
                 ),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = c.card,
+            color = c.cardOpaque,
             border = BorderStroke(1.dp, c.border)
         ) {
             Column(

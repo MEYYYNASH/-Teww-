@@ -5,9 +5,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.theme.GlassThemeId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -34,11 +36,15 @@ data class EqSettings(
 )
 
 data class UserPreferences(
+    val glassTheme: GlassThemeId = GlassThemeId.MIDNIGHT,
     val darkMode: Boolean = true,
     val saveCopyToLibrary: Boolean = true,
     val exportToMusicFolder: Boolean = true,
     val wifiOnlyDownloads: Boolean = false,
     val keepScreenAwakeInPlayer: Boolean = true,
+    val gaplessPlayback: Boolean = true,
+    val crossfadeSeconds: Int = 0,
+    val playbackPitch: Float = 1.0f,
     val serverType: SelfHostedServerType = SelfHostedServerType.NONE,
     val serverUrl: String = "",
     val serverUsername: String = "",
@@ -48,11 +54,15 @@ data class UserPreferences(
 
 class SettingsDataStore(private val context: Context) {
     private object Keys {
+        val GLASS_THEME = stringPreferencesKey("glass_theme_id_v1")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled_v2")
         val SAVE_COPY = booleanPreferencesKey("save_copy_to_library")
         val EXPORT_MUSIC_FOLDER = booleanPreferencesKey("export_to_music_folder")
         val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
         val KEEP_AWAKE = booleanPreferencesKey("keep_screen_awake_in_player")
+        val GAPLESS_PLAYBACK = booleanPreferencesKey("gapless_playback_enabled")
+        val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
+        val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
         val SERVER_TYPE = stringPreferencesKey("self_hosted_server_type")
         val SERVER_URL = stringPreferencesKey("self_hosted_server_url")
         val SERVER_USER = stringPreferencesKey("self_hosted_server_user")
@@ -69,12 +79,20 @@ class SettingsDataStore(private val context: Context) {
             ?.mapNotNull { it.trim().toIntOrNull() }
             ?.take(5)
         val bands = if (rawBands != null && rawBands.size == 5) rawBands else listOf(0, 0, 0, 0, 0)
+        val legacyDark = prefs[Keys.DARK_MODE] ?: true
+        val resolvedTheme = prefs[Keys.GLASS_THEME]?.let { GlassThemeId.fromId(it) }
+            ?: if (legacyDark) GlassThemeId.MIDNIGHT else GlassThemeId.ARCTIC
+
         UserPreferences(
-            darkMode = prefs[Keys.DARK_MODE] ?: true,
+            glassTheme = resolvedTheme,
+            darkMode = resolvedTheme.isDark,
             saveCopyToLibrary = prefs[Keys.SAVE_COPY] ?: true,
             exportToMusicFolder = prefs[Keys.EXPORT_MUSIC_FOLDER] ?: true,
             wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: false,
             keepScreenAwakeInPlayer = prefs[Keys.KEEP_AWAKE] ?: true,
+            gaplessPlayback = prefs[Keys.GAPLESS_PLAYBACK] ?: true,
+            crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 0).coerceIn(0, 8),
+            playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.75f, 1.25f),
             serverType = SelfHostedServerType.fromId(prefs[Keys.SERVER_TYPE]),
             serverUrl = prefs[Keys.SERVER_URL].orEmpty(),
             serverUsername = prefs[Keys.SERVER_USER].orEmpty(),
@@ -88,8 +106,16 @@ class SettingsDataStore(private val context: Context) {
         )
     }
 
+    suspend fun setGlassTheme(themeId: GlassThemeId) {
+        context.tewwDataStore.edit {
+            it[Keys.GLASS_THEME] = themeId.id
+            it[Keys.DARK_MODE] = themeId.isDark
+        }
+    }
+
     suspend fun setDarkMode(enabled: Boolean) {
-        context.tewwDataStore.edit { it[Keys.DARK_MODE] = enabled }
+        val nextTheme = if (enabled) GlassThemeId.MIDNIGHT else GlassThemeId.ARCTIC
+        setGlassTheme(nextTheme)
     }
 
     suspend fun setSaveCopyToLibrary(enabled: Boolean) {
@@ -106,6 +132,18 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setKeepScreenAwakeInPlayer(enabled: Boolean) {
         context.tewwDataStore.edit { it[Keys.KEEP_AWAKE] = enabled }
+    }
+
+    suspend fun setGaplessPlayback(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.GAPLESS_PLAYBACK] = enabled }
+    }
+
+    suspend fun setCrossfadeSeconds(seconds: Int) {
+        context.tewwDataStore.edit { it[Keys.CROSSFADE_SECONDS] = seconds.coerceIn(0, 8) }
+    }
+
+    suspend fun setPlaybackPitch(pitch: Float) {
+        context.tewwDataStore.edit { it[Keys.PLAYBACK_PITCH] = pitch.coerceIn(0.75f, 1.25f) }
     }
 
     suspend fun saveEqSettings(eq: EqSettings) {

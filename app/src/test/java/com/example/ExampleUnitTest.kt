@@ -7,9 +7,13 @@ import com.example.network.ApkUpdateDownloader
 import com.example.network.DownloadManagerEngine
 import com.example.network.GitHubUpdateChecker
 import com.example.network.LinkImportService
+import com.example.network.LyricsFetchService
 import com.example.network.NewPipeMusicEngine
 import com.example.network.StreamHeaderRegistry
 import com.example.network.StreamingProvider
+import com.example.playback.PlaybackService
+import com.example.ui.theme.GlassThemeId
+import com.example.ui.theme.paletteForTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -208,5 +212,34 @@ class ExampleUnitTest {
         assertEquals(0, LyricsParser.findActiveLineIndex(parsed.lines, 6_000L))
         assertEquals(1, LyricsParser.findActiveLineIndex(parsed.lines, 15_000L))
         assertEquals(2, LyricsParser.findActiveLineIndex(parsed.lines, 30_000L))
+    }
+
+    @Test
+    fun allFiveGlassThemesResolveWithValidPalettes() {
+        assertEquals(5, GlassThemeId.entries.size)
+        GlassThemeId.entries.forEach { theme ->
+            assertEquals(theme, GlassThemeId.fromId(theme.id))
+            val pal = paletteForTheme(theme)
+            assertEquals(theme, pal.themeId)
+            assertEquals(theme.isDark, pal.isDark)
+        }
+        assertEquals(GlassThemeId.MIDNIGHT, GlassThemeId.fromId("unknown_theme"))
+        assertFalse(GlassThemeId.ARCTIC.isDark)
+        assertTrue(GlassThemeId.MIDNIGHT.isDark)
+    }
+
+    @Test
+    fun crossfadeCurvesSmoothlyRampBetweenBounds() {
+        val fadeOutStart = PlaybackService.computeCrossfadeFadeOutVolume(0f)
+        val fadeOutMid = PlaybackService.computeCrossfadeFadeOutVolume(0.5f)
+        val fadeOutEnd = PlaybackService.computeCrossfadeFadeOutVolume(1f)
+        assertEquals(1.0f, fadeOutStart, 0.01f)
+        assertTrue(fadeOutMid in 0.45f..0.60f)
+        assertEquals(0.08f, fadeOutEnd, 0.01f)
+
+        val fadeInStart = PlaybackService.computeCrossfadeFadeInVolume(0f)
+        val fadeInEnd = PlaybackService.computeCrossfadeFadeInVolume(1f)
+        assertEquals(0.08f, fadeInStart, 0.01f)
+        assertEquals(1.0f, fadeInEnd, 0.01f)
     }
 }

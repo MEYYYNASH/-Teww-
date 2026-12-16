@@ -53,7 +53,7 @@ jobs:
         id: ver
         run: |
           VERSION=$(grep -oP 'versionName\s*=\s*.*?"\K[0-9]+\.[0-9]+\.[0-9]+' app/build.gradle.kts | head -n 1)
-          VERSION="${VERSION:-2.3.0}"
+          VERSION="${VERSION:-2.4.0}"
           CODE=$((100 + GITHUB_RUN_NUMBER))
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
@@ -92,12 +92,14 @@ jobs:
           body: |
             Automated build of **TEWW Music ${{ steps.ver.outputs.tag }}** (build #${{ steps.ver.outputs.code }}, commit `${{ github.sha }}`).
 
-            ### What's New in v2.3.0
-            - **Song Search Engine (NewPipeExtractor + OkHttp)**: Search YouTube & YouTube Music for full tracks and playlists with cleaned Title + Artist metadata, instant streaming preview, and one-tap downloads (zero API keys)
-            - **Universal Download-by-Link Importer**: Auto-detects YouTube, YouTube Music, Spotify, Apple Music, Deezer, SoundCloud, direct audio links, and pasted tracklists with quality chips, multi-select playlist downloads, and Save Playlist
-            - **512 KB Chunked Foreground Downloader**: OkHttp Range downloads with automatic 403/410 stream mirror failover, live progress notification bar (Pause / Resume / Cancel), concurrent queue, Wi-Fi-only guard, and duplicate detection
-            - **Scoped `Music/TEWW Music` Export**: Saves completed tracks cleanly via `MediaStore.Audio` (zero broad storage permissions) with verified duration & cached hi-res artwork
-            - **Fixed In-App APK Releases Updater**: Main-thread Package Installer dispatch, SSL redirects, live update progress notification, and automatic install resume after granting Unknown App Sources permission
+            ### What's New in v2.4.0
+            - **5 Glassmorphism Themes**: Switch live between Midnight Glass, Aurora Glass, Sunset Glass, Sakura Glass, and Arctic Glass with ambient glow backdrops and frosted specular glass surfaces
+            - **Home Screen Mini Player Widget**: Native 4×1 / 4×2 glass playback widget with rounded cover art, live metadata sync, Previous / Play-Pause / Next controls, and one-tap Pin Widget from Profile
+            - **Crossfade & Gapless Playback**: Smooth cosine-eased 2s–8s crossfade transitions and gapless track playback inside the background Media3 audio service
+            - **Auto-Fetch Synced Lyrics (LRCLIB)**: Automatically downloads timestamped `.lrc` synced lyrics with zero API keys and caches them offline
+            - **Audio Tag & Cover Art Editor**: Edit Title, Artist, Album, Year, Genre, and pick custom album artwork via the zero-permission Android Photo Picker
+            - **Sleep Timer & Speed/Pitch Controls**: Granular 0.5×–2.0× speed, 0.75×–1.25× pitch, and Sleep Timer presets (5m–60m + End of Track) with gentle 5-second fade-out
+            - **Now Playing Backdrop Fix**: Solid opaque theme base layer behind ambient glow so underlying screens never bleed through
 
             > Note: If upgrading from an older APK signed with a different key shows "App not installed as package conflicts with an existing package", uninstall the old TEWW Music app once and install this APK. Future updates from this repo use the same signing key and install directly over it.
           prerelease: false

@@ -79,4 +79,9 @@
     <string name="cd_track_options">Track options</string>
     <string name="cd_back">Navigate back</string>
     <string name="cd_clear_search">Clear search</string>
+
+    <!-- Home Screen Widget -->
+    <string name="widget_label">TEWW Mini Player</string>
+    <string name="widget_description">Glass mini player controls for TEWW Music</string>
+    <string name="widget_idle_subtitle">Tap to open library</string>
 </resources>

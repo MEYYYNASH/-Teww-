@@ -37,10 +37,13 @@ import com.example.ui.components.DownloadIcon
 import com.example.ui.components.EditorialActionRow
 import com.example.ui.components.EditorialSwitch
 import com.example.ui.components.FolderIcon
+import com.example.ui.components.GlassThemePickerSection
 import com.example.ui.components.ServerIcon
 import com.example.ui.components.TagReleaseIcon
 import com.example.ui.components.formatBytesReadable
+import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.LocalTewwColors
+import com.example.ui.theme.tewwGlassSurface
 
 @Composable
 fun ProfileScreen(
@@ -55,7 +58,10 @@ fun ProfileScreen(
     onOpenDownloads: () -> Unit,
     onOpenSelfHosted: () -> Unit,
     onScanFolder: () -> Unit,
-    onToggleDarkMode: (Boolean) -> Unit,
+    onSelectGlassTheme: (GlassThemeId) -> Unit,
+    onToggleGaplessPlayback: (Boolean) -> Unit,
+    onSelectCrossfadeSeconds: (Int) -> Unit,
+    onPinMiniPlayerWidget: () -> Unit,
     onToggleSaveCopy: (Boolean) -> Unit,
     onToggleExportToMusicFolder: (Boolean) -> Unit,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
@@ -66,6 +72,7 @@ fun ProfileScreen(
     val c = LocalTewwColors.current
     val hasNewRelease = releasesState.releases.any { it.isNewerThanInstalled }
     val latestTag = releasesState.releases.firstOrNull { it.isLatest }?.tagName
+    val crossfadePresets = listOf(0, 2, 4, 6, 8)
 
     LazyColumn(
         modifier = Modifier
@@ -82,7 +89,7 @@ fun ProfileScreen(
         item(key = "profile_header") {
             Column {
                 Text(
-                    text = "OPEN-SOURCE EDITION",
+                    text = "GLASS EDITION · v${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.accent
                 )
@@ -100,9 +107,7 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(c.card)
-                    .border(1.dp, c.border, RoundedCornerShape(28.dp))
+                    .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
                     .padding(20.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -119,7 +124,7 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME} \u00B7 Offline-first & Open Source",
+                            text = "v${BuildConfig.VERSION_NAME} \u00B7 ${preferences.glassTheme.displayName}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.muted
                         )
@@ -149,6 +154,14 @@ fun ProfileScreen(
                     )
                 }
             }
+        }
+
+        // 5 Glassmorphism Themes Picker
+        item(key = "profile_glass_themes") {
+            GlassThemePickerSection(
+                selectedTheme = preferences.glassTheme,
+                onSelectTheme = onSelectGlassTheme
+            )
         }
 
         item(key = "profile_tools_header") {
@@ -259,9 +272,100 @@ fun ProfileScreen(
             )
         }
 
+        item(key = "profile_audio_header") {
+            Text(
+                text = "AUDIO, WIDGET & PLAYBACK",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+
+        item(key = "profile_audio_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
+            ) {
+                ProfileToggleRow(
+                    title = "Gapless Playback",
+                    subtitle = "Seamless track transitions with zero silence gap",
+                    checked = preferences.gaplessPlayback,
+                    onCheckedChange = onToggleGaplessPlayback,
+                    switchTag = "settings_gapless_switch"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Crossfade",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.text
+                        )
+                        Text(
+                            text = if (preferences.crossfadeSeconds == 0) "Off" else "${preferences.crossfadeSeconds}s smooth fade",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (preferences.crossfadeSeconds > 0) c.accent else c.muted
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        crossfadePresets.forEach { sec ->
+                            val active = preferences.crossfadeSeconds == sec
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .background(if (active) c.accent else c.segmentedBg)
+                                    .border(1.dp, if (active) c.accent else c.border, CircleShape)
+                                    .clickable { onSelectCrossfadeSeconds(sec) }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("profile_crossfade_$sec"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (sec == 0) "Off" else "${sec}s",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (active) c.onAccent else c.text
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ProfileSimpleRow(
+                    title = "Add Home Screen Mini Player Widget",
+                    subtitle = "Pin the glass 4×1 / 4×2 playback widget to your launcher",
+                    onClick = onPinMiniPlayerWidget,
+                    tag = "settings_pin_widget_row"
+                )
+            }
+        }
+
         item(key = "profile_prefs_header") {
             Text(
-                text = "PREFERENCES",
+                text = "DOWNLOADS & SYSTEM",
                 style = MaterialTheme.typography.labelSmall,
                 color = c.muted,
                 modifier = Modifier.padding(start = 4.dp)
@@ -272,22 +376,8 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(c.card)
-                    .border(1.dp, c.border, RoundedCornerShape(28.dp))
+                    .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
             ) {
-                ProfileToggleRow(
-                    title = "AMOLED Dark Theme",
-                    subtitle = "Deep obsidian canvas with purple & electric-blue accents",
-                    checked = preferences.darkMode,
-                    onCheckedChange = onToggleDarkMode,
-                    switchTag = "settings_dark_mode_switch"
-                )
-                HorizontalDivider(
-                    color = c.border,
-                    thickness = 1.dp,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
                 ProfileToggleRow(
                     title = "Save to Music/TEWW Music",
                     subtitle = "Export downloaded tracks to your phone's Music folder via MediaStore",
@@ -325,7 +415,7 @@ fun ProfileScreen(
                 )
                 ProfileSimpleRow(
                     title = "Open-source stack & licenses",
-                    subtitle = "Zero paid APIs, zero mandatory API keys, zero tracking",
+                    subtitle = "NewPipeExtractor, Media3, LRCLIB, zero tracking",
                     onClick = onOpenLicenses,
                     tag = "settings_licenses_row"
                 )
@@ -356,7 +446,7 @@ private fun ProfileStatBox(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(c.bg)
+            .background(c.bg.copy(alpha = 0.55f))
             .border(1.dp, c.border, RoundedCornerShape(16.dp))
             .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally

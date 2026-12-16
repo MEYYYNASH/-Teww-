@@ -89,6 +89,32 @@ class LibraryRepository(
         dao.updateSongMetadata(songId, cleanTitle, cleanArtist, album.trim())
     }
 
+    suspend fun updateSongFullTags(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        year: String,
+        genre: String,
+        artworkPath: String?
+    ) {
+        val cleanTitle = title.trim().ifBlank { "Untitled Track" }
+        val cleanArtist = artist.trim().ifBlank { "Unknown Artist" }
+        dao.updateSongFullTags(
+            songId = songId,
+            title = cleanTitle,
+            artist = cleanArtist,
+            album = album.trim(),
+            year = year.trim().take(12),
+            genre = genre.trim().take(48),
+            artworkPath = artworkPath?.trim()?.takeIf { it.isNotEmpty() }
+        )
+    }
+
+    suspend fun saveCustomArtworkFromUri(uri: Uri): String? {
+        return importer.saveArtworkFromUri(uri)
+    }
+
     suspend fun updateSongLyrics(songId: Long, lyrics: String?) {
         val cleaned = lyrics?.trim()?.takeIf { it.isNotEmpty() }
         dao.updateSongLyrics(songId, cleaned)

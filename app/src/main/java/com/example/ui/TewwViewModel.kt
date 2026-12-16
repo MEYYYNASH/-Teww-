@@ -25,6 +25,8 @@ import com.example.network.GitHubUpdateChecker
 import com.example.network.LinkContentType
 import com.example.network.LinkImportService
 import com.example.network.LinkInspectResult
+import com.example.network.LyricsFetchResult
+import com.example.network.LyricsFetchService
 import com.example.network.MusicSearchFilter
 import com.example.network.MusicSearchPlaylist
 import com.example.network.MusicSearchResult
@@ -43,6 +45,7 @@ import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
 import com.example.playback.TewwAudioEffectsEngine
+import com.example.ui.theme.GlassThemeId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,6 +131,12 @@ data class SelfHostedUiState(
     val errorMessage: String? = null
 )
 
+data class LyricsFetchUiState(
+    val isFetching: Boolean = false,
+    val statusMessage: String? = null,
+    val liveLyricsBySongKey: Map<String, String> = emptyMap()
+)
+
 class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = TewwDatabase.getInstance(application)
@@ -136,15 +145,23 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsStore = SettingsDataStore(application)
     private val newPipeEngine = NewPipeMusicEngine()
     private val linkImportService = LinkImportService(newPipeEngine)
+    private val lyricsFetchService = LyricsFetchService()
     private val downloadEngine = DownloadManagerEngine.getInstance(application)
     private val selfHostedClient = SelfHostedServerClient()
     private val updateChecker = GitHubUpdateChecker()
     private val apkUpdateDownloader = ApkUpdateDownloader(application, viewModelScope)
-    private val playerController = PlayerController(
+    private val playerController: PlayerController = PlayerController(
         context = application,
         scope = viewModelScope,
         onTrackStarted = { songId ->
             viewModelScope.launch { repository.markSongPlayed(songId) }
+        },
+        onAutoTrackChanged = {
+            if (_sleepTimerEndOfTrack.value) {
+                _sleepTimerEndOfTrack.value = false
+                playerController.pause()
+                _snackbarMessage.value = "Sleep timer paused at end of track"
+            }
         }
     )
 
@@ -227,6 +244,12 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val _sleepTimerSeconds = MutableStateFlow<Int?>(null)
     val sleepTimerSeconds: StateFlow<Int?> = _sleepTimerSeconds.asStateFlow()
 
+    private val _sleepTimerEndOfTrack = MutableStateFlow(false)
+    val sleepTimerEndOfTrack: StateFlow<Boolean> = _sleepTimerEndOfTrack.asStateFlow()
+
+    private val _lyricsFetchState = MutableStateFlow(LyricsFetchUiState())
+    val lyricsFetchState: StateFlow<LyricsFetchUiState> = _lyricsFetchState.asStateFlow()
+
     private val _storageBytes = MutableStateFlow(0L)
     val storageBytes: StateFlow<Long> = _storageBytes.asStateFlow()
 
@@ -234,6 +257,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
     private var sleepTimerJob: Job? = null
+    private val autoFetchedLyricsKeys = mutableSetOf<String>()
 
     init {
         playerController.connect()
@@ -895,11 +919,93 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateSongFullTags(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        year: String,
+        genre: String,
+        artworkPath: String?
+    ) {
+        viewModelScope.launch {
+            repository.updateSongFullTags(
+                songId = songId,
+                title = title,
+                artist = artist,
+                album = album,
+                year = year,
+                genre = genre,
+                artworkPath = artworkPath
+            )
+            refreshStorageFootprint()
+            _snackbarMessage.value = "Saved audio tags & cover art"
+        }
+    }
+
+    fun importArtworkUriForEditor(uri: Uri, onSaved: (String) -> Unit) {
+        viewModelScope.launch {
+            val savedPath = repository.saveCustomArtworkFromUri(uri)
+            if (savedPath != null) {
+                onSaved(savedPath)
+            } else {
+                _snackbarMessage.value = "Could not load selected image"
+            }
+        }
+    }
+
     fun saveSongLyrics(songId: Long, lyrics: String) {
         if (songId <= 0L) return
         viewModelScope.launch {
             repository.updateSongLyrics(songId, lyrics)
             _snackbarMessage.value = if (lyrics.isBlank()) "Cleared lyrics" else "Saved synced lyrics"
+        }
+    }
+
+    fun fetchLyricsOnline(song: SongEntity, force: Boolean = false) {
+        val songKey = "${song.id}_${song.title}_${song.artist}"
+        if (!force && songKey in autoFetchedLyricsKeys) return
+        if (_lyricsFetchState.value.isFetching) return
+        autoFetchedLyricsKeys.add(songKey)
+
+        viewModelScope.launch {
+            _lyricsFetchState.update {
+                it.copy(isFetching = true, statusMessage = "Searching synced lyrics on LRCLIB...")
+            }
+            when (
+                val res = lyricsFetchService.fetchLyrics(
+                    rawTitle = song.title,
+                    rawArtist = song.artist,
+                    album = song.album,
+                    durationMs = song.durationMs
+                )
+            ) {
+                is LyricsFetchResult.Found -> {
+                    if (song.id > 0L) {
+                        repository.updateSongLyrics(song.id, res.lyricsText)
+                    } else {
+                        _lyricsFetchState.update { state ->
+                            state.copy(
+                                liveLyricsBySongKey = state.liveLyricsBySongKey + (songKey to res.lyricsText)
+                            )
+                        }
+                    }
+                    _lyricsFetchState.update {
+                        it.copy(isFetching = false, statusMessage = res.sourceLabel)
+                    }
+                    if (force) {
+                        _snackbarMessage.value = "Loaded ${res.sourceLabel}"
+                    }
+                }
+                is LyricsFetchResult.NotFound -> {
+                    _lyricsFetchState.update {
+                        it.copy(isFetching = false, statusMessage = res.reason)
+                    }
+                    if (force) {
+                        _snackbarMessage.value = res.reason
+                    }
+                }
+            }
         }
     }
 
@@ -940,10 +1046,22 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() = playerController.toggleShuffle()
     fun cycleRepeatMode() = playerController.cycleRepeatMode()
     fun setPlaybackSpeed(speed: Float) = playerController.setPlaybackSpeed(speed)
+    fun setPlaybackPitch(pitch: Float) {
+        playerController.setPlaybackPitch(pitch)
+        viewModelScope.launch { settingsStore.setPlaybackPitch(pitch) }
+    }
     fun clearPlaybackError() = playerController.clearError()
 
     fun setSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
+        playerController.setVolume(1.0f)
+        if (minutes == SLEEP_TIMER_END_OF_TRACK) {
+            _sleepTimerSeconds.value = null
+            _sleepTimerEndOfTrack.value = true
+            _snackbarMessage.value = "Sleep timer set for end of current track"
+            return
+        }
+        _sleepTimerEndOfTrack.value = false
         if (minutes <= 0) {
             _sleepTimerSeconds.value = null
             _snackbarMessage.value = "Sleep timer turned off"
@@ -951,15 +1069,20 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         }
         val totalSeconds = minutes * 60
         _sleepTimerSeconds.value = totalSeconds
-        _snackbarMessage.value = "Sleep timer set for $minutes min"
+        _snackbarMessage.value = "Sleep timer set for $minutes min (with gentle fade-out)"
         sleepTimerJob = viewModelScope.launch {
             var remaining = totalSeconds
             while (remaining > 0) {
                 delay(1_000L)
                 remaining--
                 _sleepTimerSeconds.value = remaining
+                if (remaining in 1..5) {
+                    playerController.setVolume(remaining / 5f)
+                }
             }
             playerController.pause()
+            delay(200L)
+            playerController.setVolume(1.0f)
             _sleepTimerSeconds.value = null
             _snackbarMessage.value = "Sleep timer paused playback"
         }
@@ -1201,10 +1324,35 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Preferences ----
 
+    fun setGlassTheme(theme: GlassThemeId) {
+        viewModelScope.launch {
+            settingsStore.setGlassTheme(theme)
+            _snackbarMessage.value = "Theme switched to ${theme.displayName}"
+        }
+    }
+
     fun setDarkMode(enabled: Boolean) {
         viewModelScope.launch {
             settingsStore.setDarkMode(enabled)
-            _snackbarMessage.value = if (enabled) "AMOLED Dark mode on" else "Light editorial mode on"
+            _snackbarMessage.value = if (enabled) "Midnight Glass theme on" else "Arctic Glass theme on"
+        }
+    }
+
+    fun setGaplessPlayback(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setGaplessPlayback(enabled)
+            _snackbarMessage.value = if (enabled) "Gapless playback enabled" else "Gapless playback disabled"
+        }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        viewModelScope.launch {
+            settingsStore.setCrossfadeSeconds(seconds)
+            _snackbarMessage.value = if (seconds == 0) {
+                "Crossfade turned off"
+            } else {
+                "Crossfade set to ${seconds}s"
+            }
         }
     }
 
@@ -1260,5 +1408,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         apkUpdateDownloader.release()
         playerController.release()
         super.onCleared()
+    }
+
+    companion object {
+        const val SLEEP_TIMER_END_OF_TRACK = -1
     }
 }

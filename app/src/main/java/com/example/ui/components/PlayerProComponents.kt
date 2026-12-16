@@ -303,6 +303,9 @@ fun SyncedLyricsPanel(
     positionMs: Long,
     accentColor: Color,
     canSaveForSong: Boolean,
+    isFetchingLyrics: Boolean = false,
+    lyricsStatusMessage: String? = null,
+    onAutoFetchLyrics: () -> Unit = {},
     onSeekTo: (Long) -> Unit,
     onPickLrcFile: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -325,7 +328,7 @@ fun SyncedLyricsPanel(
         modifier = modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(32.dp))
-            .background(c.card.copy(alpha = 0.88f))
+            .background(c.cardOpaque.copy(alpha = if (c.isDark) 0.90f else 0.94f))
             .border(1.dp, c.border, RoundedCornerShape(32.dp))
             .padding(18.dp)
             .testTag("player_lyrics_panel")
@@ -336,22 +339,40 @@ fun SyncedLyricsPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (parsed.isSynced) "SYNCED LYRICS (.LRC)" else "LYRICS",
+                text = when {
+                    isFetchingLyrics -> "FETCHING LYRICS..."
+                    parsed.isSynced -> "SYNCED LYRICS (.LRC)"
+                    else -> "LYRICS"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = accentColor
             )
-            if (canSaveForSong) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.softTint)
+                        .clickable(enabled = !isFetchingLyrics, onClick = onAutoFetchLyrics)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .testTag("lyrics_auto_fetch_button")
+                ) {
+                    Text(
+                        text = if (isFetchingLyrics) "Fetching..." else "Auto-Fetch",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor
+                    )
+                }
+                if (canSaveForSong) {
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(c.segmentedBg)
                             .clickable(onClick = onPickLrcFile)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
                             .testTag("lyrics_pick_file_button")
                     ) {
                         Text(
-                            text = "Import .lrc",
+                            text = ".lrc",
                             style = MaterialTheme.typography.labelSmall,
                             color = c.text
                         )
@@ -359,15 +380,15 @@ fun SyncedLyricsPanel(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(c.softTint)
+                            .background(c.segmentedBg)
                             .clickable(onClick = onOpenEditor)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
                             .testTag("lyrics_edit_button")
                     ) {
                         Text(
                             text = if (parsed.lines.isEmpty()) "Add" else "Edit",
                             style = MaterialTheme.typography.labelSmall,
-                            color = accentColor
+                            color = c.text
                         )
                     }
                 }
@@ -381,23 +402,39 @@ fun SyncedLyricsPanel(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = "No lyrics added yet",
+                        text = if (isFetchingLyrics) "Searching LRCLIB..." else "No lyrics loaded yet",
                         style = MaterialTheme.typography.titleLarge,
                         color = c.text
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (canSaveForSong) {
-                            "Import a timestamped .lrc file or paste lyrics to follow along and tap lines to seek."
-                        } else {
-                            "Download this song to your offline library to save synced .lrc lyrics."
-                        },
+                        text = lyricsStatusMessage
+                            ?: "Tap Auto-Fetch to download synced timestamped lyrics from LRCLIB automatically, or import a .lrc file.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted,
                         textAlign = TextAlign.Center
                     )
+                    if (!isFetchingLyrics) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .clickable(onClick = onAutoFetchLyrics)
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                                .testTag("lyrics_empty_auto_fetch_button")
+                        ) {
+                            Text(
+                                text = "Auto-Fetch Synced Lyrics",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.onAccent
+                            )
+                        }
+                    }
                 }
             }
         } else {
@@ -470,7 +507,7 @@ fun LyricsEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = c.card,
+        containerColor = c.cardOpaque,
         shape = RoundedCornerShape(28.dp),
         title = {
             Column {
@@ -568,7 +605,7 @@ fun EqualizerBottomSheet(
                     onClick = {}
                 ),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = c.card,
+            color = c.cardOpaque,
             border = BorderStroke(1.dp, c.border)
         ) {
             Column(

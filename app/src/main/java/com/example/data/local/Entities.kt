@@ -22,7 +22,9 @@ data class SongEntity(
     val fileSizeBytes: Long = 0L,
     val formatLabel: String = "MP3",
     val playCount: Int = 0,
-    val lyricsText: String? = null
+    val lyricsText: String? = null,
+    val year: String = "",
+    val genre: String = ""
 )
 
 @Entity(tableName = "playlists")

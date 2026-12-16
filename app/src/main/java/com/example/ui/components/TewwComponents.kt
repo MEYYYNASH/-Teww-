@@ -66,6 +66,7 @@ import com.example.playback.PlaybackUiState
 import com.example.ui.TewwTab
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.coverGradientForHue
+import com.example.ui.theme.tewwGlassSurface
 import java.io.File
 
 /**
@@ -100,14 +101,12 @@ fun FloatingPillNavBar(
                 .fillMaxWidth()
                 .height(68.dp)
                 .shadow(
-                    elevation = if (c.isDark) 14.dp else 10.dp,
+                    elevation = if (c.isDark) 18.dp else 12.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.50f else 0.08f),
-                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.12f)
+                    ambientColor = c.orbPrimary.copy(alpha = if (c.isDark) 0.34f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.14f)
                 )
-                .clip(CircleShape)
-                .background(c.card)
-                .border(1.dp, c.border, CircleShape)
+                .tewwGlassSurface(colors = c, shape = CircleShape, strong = true)
                 .padding(horizontal = 5.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -182,14 +181,12 @@ fun FloatingMiniPlayer(
             .padding(horizontal = 16.dp)
             .height(64.dp)
             .shadow(
-                elevation = if (c.isDark) 12.dp else 8.dp,
+                elevation = if (c.isDark) 16.dp else 10.dp,
                 shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.36f else 0.07f),
-                spotColor = Color.Black.copy(alpha = if (c.isDark) 0.42f else 0.11f)
+                ambientColor = c.orbPrimary.copy(alpha = if (c.isDark) 0.30f else 0.12f),
+                spotColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.12f)
             )
-            .clip(CircleShape)
-            .background(c.card)
-            .border(1.dp, c.border, CircleShape)
+            .tewwGlassSurface(colors = c, shape = CircleShape, strong = true)
             .clickable(onClick = onOpenNowPlaying)
             .padding(start = 10.dp, end = 10.dp)
             .testTag("mini_player_bar"),
