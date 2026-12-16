@@ -629,13 +629,19 @@ fun TewwApp(
                     }
                 }
 
-                FloatingPillNavBar(
-                    selectedTab = selectedTab,
-                    onTabSelected = { tab ->
-                        if (tab != TewwTab.LIBRARY) viewModel.openPlaylist(null)
-                        viewModel.selectTab(tab)
-                    }
-                )
+                AnimatedVisibility(
+                    visible = !isNowPlayingOpen,
+                    enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
+                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120))
+                ) {
+                    FloatingPillNavBar(
+                        selectedTab = selectedTab,
+                        onTabSelected = { tab ->
+                            if (tab != TewwTab.LIBRARY) viewModel.openPlaylist(null)
+                            viewModel.selectTab(tab)
+                        }
+                    )
+                }
             }
 
             // Slide-up Full Player

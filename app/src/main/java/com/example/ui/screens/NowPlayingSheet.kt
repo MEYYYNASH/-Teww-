@@ -16,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -195,7 +196,13 @@ fun NowPlayingSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(c.bg)
             .background(Brush.verticalGradient(backdropColors))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("full_player_sheet"),
