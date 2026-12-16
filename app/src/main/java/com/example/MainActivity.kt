@@ -71,6 +71,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.DailyMix
 import com.example.data.local.DownloadStatus
 import com.example.data.local.SongEntity
 import com.example.ui.LibrarySubTab
@@ -83,9 +84,12 @@ import com.example.ui.components.AudioTagAndArtworkEditorDialog
 import com.example.ui.components.ConfirmClearLibraryDialog
 import com.example.ui.components.ConfirmRemoveSongDialog
 import com.example.ui.components.CreatePlaylistDialog
+import com.example.ui.components.DailyMixPreviewSheet
 import com.example.ui.components.DownloadQueueSheet
+import com.example.ui.components.DuplicateCleanerSheet
 import com.example.ui.components.EditorialToastHost
 import com.example.ui.components.FloatingMiniPlayer
+import com.example.ui.components.ListeningWrappedDashboardSheet
 import com.example.ui.components.rememberArtworkGlowPalette
 import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.components.OpenSourceLicensesDialog
@@ -168,11 +172,18 @@ fun TewwApp(
     val sleepTimerEndOfTrack by viewModel.sleepTimerEndOfTrack.collectAsStateWithLifecycle()
     val lyricsFetchState by viewModel.lyricsFetchState.collectAsStateWithLifecycle()
     val khmerTranslationState by viewModel.khmerTranslationState.collectAsStateWithLifecycle()
+    val spectrumFrame by viewModel.spectrumFrame.collectAsStateWithLifecycle()
+    val dailyMixes by viewModel.dailyMixes.collectAsStateWithLifecycle()
+    val wrappedSummary by viewModel.wrappedSummary.collectAsStateWithLifecycle()
+    val duplicateGroups by viewModel.duplicateGroups.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
     var showTracklistSheet by remember { mutableStateOf(false) }
     var showProfileSkinPicker by remember { mutableStateOf(false) }
+    var previewingMix by remember { mutableStateOf<DailyMix?>(null) }
+    var showWrappedSheet by remember { mutableStateOf(false) }
+    var showDuplicateCleanerSheet by remember { mutableStateOf(false) }
     var tracklistNameInput by remember { mutableStateOf("") }
     var tracklistBodyInput by remember { mutableStateOf("") }
     var songToRemove by remember { mutableStateOf<SongEntity?>(null) }
@@ -314,6 +325,10 @@ fun TewwApp(
     val canHandleTabBack = selectedTab != TewwTab.HOME &&
         !isNowPlayingOpen &&
         !showTracklistSheet &&
+        !showProfileSkinPicker &&
+        previewingMix == null &&
+        !showWrappedSheet &&
+        !showDuplicateCleanerSheet &&
         profileSubScreen == ProfileSubScreen.NONE &&
         !(selectedTab == TewwTab.LIBRARY && librarySubTab == LibrarySubTab.LISTS && openPlaylistId != null)
 
@@ -370,7 +385,8 @@ fun TewwApp(
         TewwGlassBackdrop(
             musicOrbPrimary = activeMusicPalette?.primaryGlow,
             musicOrbSecondary = activeMusicPalette?.secondaryGlow,
-            showAmbientGlow = shouldSyncAmbient
+            showAmbientGlow = shouldSyncAmbient,
+            beatEnergy = if (preferences.beatGlowEnabled && !preferences.reducedMotion) spectrumFrame.bassEnergy else 0f
         ) {
             Scaffold(
                 containerColor = Color.Transparent,
@@ -549,7 +565,15 @@ fun TewwApp(
                                 onToggleLike = viewModel::toggleLike,
                                 onRequestAddToList = { songToAddToList = it },
                                 onRequestEditMetadata = { songToEditMeta = it },
-                                onRequestRemoveSong = { songToRemove = it }
+                                onRequestRemoveSong = { songToRemove = it },
+                                dailyMixes = dailyMixes,
+                                wrappedSummary = wrappedSummary,
+                                onOpenWrapped = { showWrappedSheet = true },
+                                onPlayDailyMix = { mix ->
+                                    ensureNotificationPermissionIfNeeded()
+                                    viewModel.playDailyMix(mix)
+                                },
+                                onPreviewDailyMix = { mix -> previewingMix = mix }
                             )
 
                             tab == TewwTab.DISCOVER -> {
@@ -684,7 +708,9 @@ fun TewwApp(
                                     viewModel.selectTab(TewwTab.SEARCH)
                                     viewModel.selectSearchSubTab(SearchSubTab.SEARCH)
                                     viewModel.searchMusic(query)
-                                }
+                                },
+                                duplicateCount = duplicateGroups.sumOf { (it.candidates.size - 1).coerceAtLeast(0) },
+                                onOpenDuplicateCleaner = { showDuplicateCleanerSheet = true }
                             )
 
                             else -> ProfileScreen(
@@ -724,7 +750,14 @@ fun TewwApp(
                                 onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,
                                 onReplaySplash = { showReplaySplash = true },
                                 onOpenLicenses = { showLicensesDialog = true },
-                                onRequestClearLibrary = { showClearLibraryDialog = true }
+                                onRequestClearLibrary = { showClearLibraryDialog = true },
+                                wrappedSummary = wrappedSummary,
+                                duplicateGroupsCount = duplicateGroups.size,
+                                onOpenWrapped = { showWrappedSheet = true },
+                                onOpenDuplicateCleaner = { showDuplicateCleanerSheet = true },
+                                onToggleVisualizer = viewModel::setVisualizerEnabled,
+                                onToggleBeatGlow = viewModel::setBeatGlowEnabled,
+                                onToggleSmartAutoplay = viewModel::setSmartAutoplayEnabled
                             )
                         }
                     }
@@ -760,7 +793,9 @@ fun TewwApp(
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onNextTrack = viewModel::nextTrack,
                             onPreviousTrack = viewModel::previousTrack,
-                            dynamicPalette = activeMusicPalette
+                            dynamicPalette = activeMusicPalette,
+                            spectrumFrame = spectrumFrame,
+                            visualizerEnabled = preferences.visualizerEnabled
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                     }
@@ -853,7 +888,12 @@ fun TewwApp(
                     onPickLrcFileForSong = { songId ->
                         lrcTargetSongId = songId
                         lrcFileLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
-                    }
+                    },
+                    spectrumFrame = spectrumFrame,
+                    onToggleVisualizer = viewModel::setVisualizerEnabled,
+                    onToggleBeatGlow = viewModel::setBeatGlowEnabled,
+                    onToggleSmartAutoplay = viewModel::setSmartAutoplayEnabled,
+                    onShowToast = viewModel::showToast
                 )
             }
 
@@ -924,6 +964,61 @@ fun TewwApp(
                         }
                     },
                     onDismiss = { showTracklistSheet = false }
+                )
+            }
+
+            // Daily Mix Preview Sheet
+            AnimatedVisibility(
+                visible = previewingMix != null,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160))
+            ) {
+                previewingMix?.let { mix ->
+                    DailyMixPreviewSheet(
+                        mix = mix,
+                        onPlayAll = {
+                            ensureNotificationPermissionIfNeeded()
+                            viewModel.playDailyMix(mix)
+                            previewingMix = null
+                        },
+                        onSaveAsPlaylist = {
+                            viewModel.saveDailyMixAsPlaylist(mix)
+                        },
+                        onPlaySong = { song ->
+                            ensureNotificationPermissionIfNeeded()
+                            viewModel.playSongFromList(mix.songs, song, openPlayer = true)
+                            previewingMix = null
+                        },
+                        onDismiss = { previewingMix = null }
+                    )
+                }
+            }
+
+            // Listening Wrapped & Music Stats Dashboard Sheet
+            AnimatedVisibility(
+                visible = showWrappedSheet,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160))
+            ) {
+                ListeningWrappedDashboardSheet(
+                    summary = wrappedSummary,
+                    songCount = songs.size,
+                    likedCount = likedSongs.size,
+                    onClearStats = viewModel::clearListeningStats,
+                    onDismiss = { showWrappedSheet = false }
+                )
+            }
+
+            // Duplicate Track Cleaner Sheet
+            AnimatedVisibility(
+                visible = showDuplicateCleanerSheet,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160))
+            ) {
+                DuplicateCleanerSheet(
+                    groups = duplicateGroups,
+                    onDeleteDuplicates = viewModel::removeDuplicateSongs,
+                    onDismiss = { showDuplicateCleanerSheet = false }
                 )
             }
 

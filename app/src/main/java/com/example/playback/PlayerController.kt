@@ -193,6 +193,20 @@ class PlayerController(
         startProgressLoop()
     }
 
+    fun appendToQueue(newSongs: List<SongEntity>) {
+        if (newSongs.isEmpty()) return
+        val existingIds = activeQueue.mapTo(mutableSetOf()) { it.id }
+        val uniqueAdditions = newSongs.filter { it.id !in existingIds || it.id <= 0L }
+        if (uniqueAdditions.isEmpty()) return
+
+        activeQueue = activeQueue + uniqueAdditions
+        val ctrl = controller
+        if (ctrl != null) {
+            ctrl.addMediaItems(uniqueAdditions.map { it.toMediaItem() })
+        }
+        _state.update { it.copy(queue = activeQueue) }
+    }
+
     fun togglePlayPause() {
         val ctrl = controller ?: return
         if (ctrl.isPlaying) {

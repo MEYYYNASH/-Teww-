@@ -38,10 +38,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.data.DailyMix
+import com.example.data.ListeningWrappedSummary
 import com.example.data.local.SongEntity
 import com.example.network.GitHubReleaseItem
 import com.example.ui.components.ArtworkGlowPalette
 import com.example.ui.components.CoverArtThumb
+import com.example.ui.components.DailyMixesShelf
 import com.example.ui.components.EditorialActionRow
 import com.example.ui.components.EditorialPrimaryButton
 import com.example.ui.components.EditorialSecondaryButton
@@ -54,6 +57,7 @@ import com.example.ui.components.PlayIcon
 import com.example.ui.components.PlusIcon
 import com.example.ui.components.TagReleaseIcon
 import com.example.ui.components.VinylCroppedIllustration
+import com.example.ui.components.WrappedStatsSnapshotCard
 import com.example.ui.theme.LocalTewwColors
 import com.example.ui.theme.tewwGlassSurface
 import java.util.Calendar
@@ -79,7 +83,12 @@ fun HomeScreen(
     onToggleLike: (SongEntity) -> Unit,
     onRequestAddToList: (SongEntity) -> Unit,
     onRequestEditMetadata: (SongEntity) -> Unit,
-    onRequestRemoveSong: (SongEntity) -> Unit
+    onRequestRemoveSong: (SongEntity) -> Unit,
+    dailyMixes: List<DailyMix> = emptyList(),
+    wrappedSummary: ListeningWrappedSummary = ListeningWrappedSummary(),
+    onOpenWrapped: () -> Unit = {},
+    onPlayDailyMix: (DailyMix) -> Unit = {},
+    onPreviewDailyMix: (DailyMix) -> Unit = {}
 ) {
     val c = LocalTewwColors.current
     val greeting = remember { timeGreeting() }
@@ -364,6 +373,27 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Listening Wrapped & Music Stats snapshot card
+            item(key = "home_wrapped_snapshot") {
+                WrappedStatsSnapshotCard(
+                    summary = wrappedSummary,
+                    dynamicPalette = dynamicPalette,
+                    onClick = onOpenWrapped
+                )
+            }
+
+            // Personalized Daily Mixes & Mood Playlists
+            if (dailyMixes.isNotEmpty()) {
+                item(key = "home_daily_mixes_shelf") {
+                    DailyMixesShelf(
+                        mixes = dailyMixes,
+                        dynamicPalette = dynamicPalette,
+                        onPlayMix = onPlayDailyMix,
+                        onPreviewMix = onPreviewDailyMix
+                    )
                 }
             }
 

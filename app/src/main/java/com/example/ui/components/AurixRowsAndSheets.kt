@@ -786,6 +786,8 @@ fun QueueBottomSheet(
     queue: List<SongEntity>,
     currentIndex: Int,
     onSelectIndex: (Int) -> Unit,
+    smartAutoplayEnabled: Boolean = true,
+    onToggleSmartAutoplay: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val c = LocalTewwColors.current
@@ -825,11 +827,36 @@ fun QueueBottomSheet(
                         .background(c.border)
                 )
                 Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "Up next (${queue.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = c.text
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Up next (${queue.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = c.text
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (smartAutoplayEnabled) c.softTint else c.segmentedBg)
+                            .border(
+                                1.dp,
+                                if (smartAutoplayEnabled) c.accent.copy(alpha = 0.5f) else c.border,
+                                CircleShape
+                            )
+                            .clickable { onToggleSmartAutoplay(!smartAutoplayEnabled) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("queue_autoplay_toggle")
+                    ) {
+                        Text(
+                            text = if (smartAutoplayEnabled) "Autoplay On" else "Autoplay Off",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (smartAutoplayEnabled) c.accent else c.muted
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier

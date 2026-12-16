@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.data.ListeningWrappedSummary
 import com.example.data.SelfHostedServerType
 import com.example.data.UserPreferences
 import com.example.ui.ReleasesUiState
@@ -80,7 +83,14 @@ fun ProfileScreen(
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
     onReplaySplash: () -> Unit,
     onOpenLicenses: () -> Unit,
-    onRequestClearLibrary: () -> Unit
+    onRequestClearLibrary: () -> Unit,
+    wrappedSummary: ListeningWrappedSummary = ListeningWrappedSummary(),
+    duplicateGroupsCount: Int = 0,
+    onOpenWrapped: () -> Unit = {},
+    onOpenDuplicateCleaner: () -> Unit = {},
+    onToggleVisualizer: (Boolean) -> Unit = {},
+    onToggleBeatGlow: (Boolean) -> Unit = {},
+    onToggleSmartAutoplay: (Boolean) -> Unit = {}
 ) {
     val c = LocalTewwColors.current
     val hasNewRelease = releasesState.releases.any { it.isNewerThanInstalled }
@@ -225,6 +235,45 @@ fun ProfileScreen(
             )
         }
 
+        // Listening Wrapped & Personal Music Stats
+        item(key = "profile_wrapped_row") {
+            val streakLabel = if (wrappedSummary.currentStreakDays > 0) " · ${wrappedSummary.currentStreakDays}d streak" else ""
+            EditorialActionRow(
+                title = "Listening Wrapped & Stats",
+                subtitle = "${wrappedSummary.totalMinutes}m total · ${wrappedSummary.totalPlays} plays$streakLabel",
+                onClick = onOpenWrapped,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.BarChart,
+                        contentDescription = "Listening stats",
+                        tint = c.accent
+                    )
+                },
+                modifier = Modifier.testTag("profile_open_wrapped_row")
+            )
+        }
+
+        // Duplicate Track Cleaner
+        item(key = "profile_duplicate_cleaner_row") {
+            EditorialActionRow(
+                title = "Duplicate Track Cleaner",
+                subtitle = if (duplicateGroupsCount > 0) {
+                    "$duplicateGroupsCount duplicate groups ready to review"
+                } else {
+                    "Scan library for duplicate songs & lower-bitrate copies"
+                },
+                onClick = onOpenDuplicateCleaner,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.CleaningServices,
+                        contentDescription = "Duplicate cleaner",
+                        tint = c.accentSecondary
+                    )
+                },
+                modifier = Modifier.testTag("profile_open_duplicate_cleaner_row")
+            )
+        }
+
         // Dedicated Releases Screen Entry
         item(key = "profile_releases_row") {
             EditorialActionRow(
@@ -339,6 +388,42 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .tewwGlassSurface(colors = c, shape = RoundedCornerShape(28.dp))
             ) {
+                ProfileToggleRow(
+                    title = "Live Spectrum Visualizer",
+                    subtitle = "20-band real-time FFT spectrum bars across all player skins",
+                    checked = preferences.visualizerEnabled,
+                    onCheckedChange = onToggleVisualizer,
+                    switchTag = "settings_visualizer_switch"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ProfileToggleRow(
+                    title = "Beat-Reactive Ambient Glow",
+                    subtitle = "Pulse frosted glass backdrop gently with bass energy",
+                    checked = preferences.beatGlowEnabled,
+                    onCheckedChange = onToggleBeatGlow,
+                    switchTag = "settings_beat_glow_switch"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ProfileToggleRow(
+                    title = "Smart Queue Autoplay",
+                    subtitle = "Auto-queue 4 similar tracks when your queue reaches the end",
+                    checked = preferences.smartAutoplayEnabled,
+                    onCheckedChange = onToggleSmartAutoplay,
+                    switchTag = "settings_smart_autoplay_switch"
+                )
+                HorizontalDivider(
+                    color = c.border,
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
                 ProfileToggleRow(
                     title = "Gapless Playback",
                     subtitle = "Seamless track transitions with zero silence gap",

@@ -16,9 +16,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -128,6 +131,7 @@ fun AnimatedSyncedLyricsStage(
     onAutoFetchLyrics: () -> Unit,
     onOpenWebSearch: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onShareLyricPoster: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -323,6 +327,9 @@ fun AnimatedSyncedLyricsStage(
                                 line.timeMs?.let { rawTs ->
                                     onSeekTo((rawTs - lyricsOffsetMs).coerceAtLeast(0L))
                                 }
+                            },
+                            onLongPress = {
+                                onShareLyricPoster(index)
                             }
                         )
                     }
@@ -346,24 +353,59 @@ fun AnimatedSyncedLyricsStage(
                 }
             }
 
-            // Floating 1-tap `ខ្មែរ` Translate Pill Button on every Lyrics screen
-            FloatingKhmerTranslatePill(
-                enabled = inlineKhmerEnabled,
-                isTranslating = khmerTranslationState.isTranslating,
-                skin = skin,
-                khmerFontOption = khmerFontOption,
-                accentColor = accentColor,
-                onAccentColor = onAccentColor,
-                primaryTextColor = primaryTextColor,
-                onClick = onToggleKhmerTranslate,
+            // Floating Share Lyric Poster + 1-tap `ខ្មែរ` Translate Pill Buttons
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 4.dp, bottom = 10.dp)
-            )
+                    .padding(end = 4.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (skin == PlayerSkinId.POP_STICKER) Color(0xFFFBF6EA)
+                            else primaryTextColor.copy(alpha = 0.12f)
+                        )
+                        .border(
+                            width = if (skin == PlayerSkinId.POP_STICKER) 2.dp else 1.dp,
+                            color = if (skin == PlayerSkinId.POP_STICKER) Color(0xFF14121F)
+                            else primaryTextColor.copy(alpha = 0.24f),
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            val targetIdx = if (activeIdx >= 0) activeIdx else 0
+                            onShareLyricPoster(targetIdx)
+                        }
+                        .testTag("lyrics_floating_poster_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Share lyric poster card",
+                        tint = if (skin == PlayerSkinId.POP_STICKER) Color(0xFF14121F) else primaryTextColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                FloatingKhmerTranslatePill(
+                    enabled = inlineKhmerEnabled,
+                    isTranslating = khmerTranslationState.isTranslating,
+                    skin = skin,
+                    khmerFontOption = khmerFontOption,
+                    accentColor = accentColor,
+                    onAccentColor = onAccentColor,
+                    primaryTextColor = primaryTextColor,
+                    onClick = onToggleKhmerTranslate
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AnimatedLyricRow(
     line: LyricLine,
@@ -382,7 +424,8 @@ private fun AnimatedLyricRow(
     secondaryColor: Color,
     primaryTextColor: Color,
     mutedTextColor: Color,
-    onSeek: () -> Unit
+    onSeek: () -> Unit,
+    onLongPress: () -> Unit = {}
 ) {
     val effectiveStyle = if (reduceMotion) LyricsAnimationStyle.SLIDE_UP else animationStyle
 
@@ -538,11 +581,11 @@ private fun AnimatedLyricRow(
             }
             .then(blurMod)
             .then(rowContainerModifier)
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                enabled = line.timeMs != null,
-                onClick = onSeek
+                onClick = { if (line.timeMs != null) onSeek() },
+                onLongClick = onLongPress
             ),
         horizontalAlignment = if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start
     ) {

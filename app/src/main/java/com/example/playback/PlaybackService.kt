@@ -73,7 +73,9 @@ class PlaybackService : MediaSessionService() {
         }
         val dataSourceFactory = DefaultDataSource.Factory(this, dynamicHttpFactory)
 
-        val player = ExoPlayer.Builder(this)
+        val renderersFactory = AudioSpectrumAnalyzer.createRenderersFactory(this)
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -92,6 +94,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                AudioSpectrumAnalyzer.setPlaying(isPlaying)
                 if (!isPlaying) {
                     if (player.volume < 1f) player.volume = 1f
                 }
@@ -269,6 +272,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         fadeJob?.cancel()
         serviceScope.cancel()
+        AudioSpectrumAnalyzer.setPlaying(false)
         TewwAudioEffectsEngine.release()
         mediaSession?.run {
             player.release()

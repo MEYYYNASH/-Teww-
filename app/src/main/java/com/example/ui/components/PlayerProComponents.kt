@@ -87,6 +87,7 @@ import coil.request.SuccessResult
 import com.example.data.EqSettings
 import com.example.data.LyricsParser
 import com.example.playback.EqHardwareInfo
+import com.example.playback.REVERB_PRESET_OPTIONS
 import com.example.playback.TEWW_EQ_PRESETS
 import com.example.ui.theme.LocalTewwColors
 import kotlinx.coroutines.Dispatchers
@@ -605,6 +606,7 @@ fun LyricsOptionsBottomSheet(
     onOpenWebSearch: () -> Unit,
     onPickLrcFile: () -> Unit,
     onOpenEditor: () -> Unit,
+    onOpenLyricPoster: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val c = LocalTewwColors.current
@@ -808,6 +810,16 @@ fun LyricsOptionsBottomSheet(
                         )
                     }
                 }
+                EditorialSecondaryButton(
+                    text = "Create Shareable Lyric Poster",
+                    onClick = {
+                        onDismiss()
+                        onOpenLyricPoster()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_open_poster_button")
+                )
             }
         }
     }
@@ -981,13 +993,18 @@ fun LyricsWebSearchDialog(
 }
 
 /**
- * In-app 5-band Equalizer and Bass Boost bottom sheet backed by native Android DSP effects.
+ * In-app 5-band Equalizer, Bass Boost, 3D Surround Virtualizer & Studio Reverb FX deck
+ * backed by native Android DSP effects.
  */
 @Composable
 fun EqualizerBottomSheet(
     eqSettings: EqSettings,
     hardwareInfo: EqHardwareInfo,
     onUpdateEq: (EqSettings) -> Unit,
+    visualizerEnabled: Boolean = true,
+    beatGlowEnabled: Boolean = true,
+    onToggleVisualizer: (Boolean) -> Unit = {},
+    onToggleBeatGlow: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val c = LocalTewwColors.current
@@ -1018,6 +1035,7 @@ fun EqualizerBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
                 Box(
@@ -1036,13 +1054,13 @@ fun EqualizerBottomSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "5-Band Equalizer",
+                            text = "Studio Equalizer & FX",
                             style = MaterialTheme.typography.titleLarge,
                             color = c.text
                         )
                         Text(
                             text = if (hardwareInfo.isAttached) {
-                                "Live DSP active on audio output"
+                                "Live DSP · 5-Band EQ, Surround & Reverb active"
                             } else {
                                 "Applies automatically when playback starts"
                             },
@@ -1080,7 +1098,9 @@ fun EqualizerBottomSheet(
                                             enabled = true,
                                             presetName = preset.name,
                                             bandLevelsMb = preset.bandLevelsMb,
-                                            bassBoostStrength = preset.bassBoostStrength
+                                            bassBoostStrength = preset.bassBoostStrength,
+                                            virtualizerStrength = preset.virtualizerStrength,
+                                            reverbPreset = preset.reverbPreset
                                         )
                                     )
                                 }
@@ -1098,7 +1118,7 @@ fun EqualizerBottomSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // 5-band sliders
                 for (bandIdx in 0 until 5) {
@@ -1116,7 +1136,7 @@ fun EqualizerBottomSheet(
                             text = label,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = c.text,
-                            modifier = Modifier.width(56.dp)
+                            modifier = Modifier.width(64.dp)
                         )
                         Slider(
                             value = levelMb.toFloat(),
@@ -1151,7 +1171,7 @@ fun EqualizerBottomSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 // Bass Boost slider
                 Row(
@@ -1162,7 +1182,7 @@ fun EqualizerBottomSheet(
                         text = "Bass",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = c.accentSecondary,
-                        modifier = Modifier.width(56.dp)
+                        modifier = Modifier.width(64.dp)
                     )
                     Slider(
                         value = eqSettings.bassBoostStrength.toFloat(),
@@ -1195,7 +1215,148 @@ fun EqualizerBottomSheet(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                // 3D Surround (Virtualizer) slider
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Surround",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.accent,
+                        modifier = Modifier.width(64.dp)
+                    )
+                    Slider(
+                        value = eqSettings.virtualizerStrength.toFloat(),
+                        onValueChange = { raw ->
+                            onUpdateEq(
+                                eqSettings.copy(
+                                    enabled = true,
+                                    presetName = "Custom",
+                                    virtualizerStrength = raw.roundToInt().coerceIn(0, 1000)
+                                )
+                            )
+                        },
+                        valueRange = 0f..1000f,
+                        enabled = eqSettings.enabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = c.accent,
+                            activeTrackColor = c.accent,
+                            inactiveTrackColor = c.segmentedBg
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("eq_virtualizer_slider")
+                    )
+                    Text(
+                        text = "${(eqSettings.virtualizerStrength / 10)}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (eqSettings.enabled) c.accent else c.muted,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(60.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Studio Reverb presets
+                Text(
+                    text = "STUDIO REVERB",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    REVERB_PRESET_OPTIONS.forEach { option ->
+                        val active = eqSettings.reverbPreset == option.presetId.toInt()
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) c.accentSecondary else c.segmentedBg)
+                                .border(1.dp, if (active) c.accentSecondary else c.border, CircleShape)
+                                .clickable {
+                                    onUpdateEq(
+                                        eqSettings.copy(
+                                            enabled = true,
+                                            reverbPreset = option.presetId.toInt()
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("eq_reverb_${option.presetId}")
+                        ) {
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (active) c.onAccent else c.text
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Live Visualizer & Beat Glow quick toggles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (visualizerEnabled) c.softTint else c.segmentedBg)
+                            .border(1.dp, if (visualizerEnabled) c.accent.copy(alpha = 0.45f) else c.border, RoundedCornerShape(16.dp))
+                            .clickable { onToggleVisualizer(!visualizerEnabled) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                            .testTag("eq_toggle_visualizer"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Spectrum Bars",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (visualizerEnabled) c.accent else c.muted
+                        )
+                        Text(
+                            text = if (visualizerEnabled) "ON" else "OFF",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (visualizerEnabled) c.accent else c.muted
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (beatGlowEnabled) c.softTint else c.segmentedBg)
+                            .border(1.dp, if (beatGlowEnabled) c.accent.copy(alpha = 0.45f) else c.border, RoundedCornerShape(16.dp))
+                            .clickable { onToggleBeatGlow(!beatGlowEnabled) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                            .testTag("eq_toggle_beat_glow"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Beat Glow",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (beatGlowEnabled) c.accent else c.muted
+                        )
+                        Text(
+                            text = if (beatGlowEnabled) "ON" else "OFF",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (beatGlowEnabled) c.accent else c.muted
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1209,7 +1370,9 @@ fun EqualizerBottomSheet(
                                     enabled = eqSettings.enabled,
                                     presetName = "Flat",
                                     bandLevelsMb = listOf(0, 0, 0, 0, 0),
-                                    bassBoostStrength = 0
+                                    bassBoostStrength = 0,
+                                    virtualizerStrength = 0,
+                                    reverbPreset = 0
                                 )
                             )
                         },

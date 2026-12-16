@@ -1,8 +1,15 @@
 package com.example
 
 import com.example.data.AudioFileImporter
+import com.example.data.DuplicateScanner
+import com.example.data.EqSettings
+import com.example.data.ListeningStatsSnapshot
+import com.example.data.ListeningStatsStore
 import com.example.data.LyricsParser
+import com.example.data.SmartAutoplayPicker
+import com.example.data.SmartMixGenerator
 import com.example.data.TracklistParser
+import com.example.data.local.SongEntity
 import com.example.network.ApkUpdateDownloader
 import com.example.network.DownloadManagerEngine
 import com.example.network.GitHubUpdateChecker
@@ -15,12 +22,16 @@ import com.example.network.ScriptFamily
 import com.example.network.StreamHeaderRegistry
 import com.example.network.StreamingProvider
 import com.example.playback.PlaybackService
+import com.example.playback.REVERB_PRESET_OPTIONS
+import com.example.playback.SpectrumFftMath
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LyricsAnimationStyle
 import com.example.ui.theme.PlayerSkinId
 import com.example.ui.theme.containsKhmerScript
 import com.example.ui.theme.paletteForTheme
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -375,5 +386,114 @@ class ExampleUnitTest {
 
         // Verify Hangul was grouped under "ko"
         assertTrue(seenBatches.any { it.first == "ko" && it.second == listOf("사랑해") })
+    }
+
+    @Test
+    fun spectrumFftMathDetectsLowFrequencyBassAndSilence() {
+        val silence = FloatArray(SpectrumFftMath.FFT_SIZE) { 0f }
+        val (silentBands, silentBass) = SpectrumFftMath.computeBandsAndBass(silence, 44_100)
+        assertEquals(SpectrumFftMath.BAND_COUNT, silentBands.size)
+        assertEquals(0f, silentBass, 0.001f)
+        assertTrue(silentBands.all { it == 0f })
+
+        // 100 Hz bass sine wave should light up lower frequency bands & bassEnergy > treble bands
+        val sineBass = FloatArray(SpectrumFftMath.FFT_SIZE) { i ->
+            sin(2.0 * PI * 100.0 * i / 44_100.0).toFloat()
+        }
+        val (bassBands, bassEnergy) = SpectrumFftMath.computeBandsAndBass(sineBass, 44_100)
+        assertTrue(bassEnergy > 0.35f)
+        assertTrue(bassBands.take(4).maxOrNull()!! > bassBands.takeLast(4).maxOrNull()!!)
+    }
+
+    @Test
+    fun duplicateScannerRanksLosslessOverLossyAndIgnoresUniqueTracks() {
+        val songFlac = SongEntity(
+            id = 1L,
+            title = "Time to Rise",
+            artist = "VannDa",
+            filePath = "/music/ttr.flac",
+            formatLabel = "FLAC",
+            durationMs = 225_000L,
+            fileSizeBytes = 32_000_000L,
+            isLiked = false
+        )
+        val songMp3 = SongEntity(
+            id = 2L,
+            title = "Time to Rise (Official Audio)",
+            artist = "VannDa",
+            filePath = "/music/ttr.mp3",
+            formatLabel = "MP3",
+            durationMs = 225_500L,
+            fileSizeBytes = 5_200_000L,
+            isLiked = true
+        )
+        val songUnique = SongEntity(
+            id = 3L,
+            title = "Night Drive",
+            artist = "Various",
+            filePath = "/music/nd.mp3",
+            formatLabel = "MP3",
+            durationMs = 180_000L
+        )
+        val groups = DuplicateScanner.findDuplicateGroups(listOf(songMp3, songFlac, songUnique))
+        assertEquals(1, groups.size)
+        assertEquals(2, groups[0].candidates.size)
+        assertEquals(1L, groups[0].candidates.first { it.keepRecommended }.song.id)
+        assertEquals(5_200_000L, groups[0].reclaimableBytes)
+    }
+
+    @Test
+    fun smartAutoplayDailyMixesAndListeningStatsWorkOffline() {
+        val library = listOf(
+            SongEntity(id = 1L, title = "សុំឱបអូន", artist = "VannDa", filePath = "/music/1.mp3", durationMs = 210_000L, isLiked = true, playCount = 5, hue = 30f),
+            SongEntity(id = 2L, title = "Time to Rise", artist = "VannDa", filePath = "/music/2.mp3", durationMs = 220_000L, isLiked = false, playCount = 1, hue = 34f, genre = "Khmer Hip-Hop"),
+            SongEntity(id = 3L, title = "Blinding Lights", artist = "The Weeknd", filePath = "/music/3.mp3", durationMs = 200_000L, isLiked = true, playCount = 8, hue = 220f),
+            SongEntity(id = 4L, title = "Midnight Rain", artist = "Taylor Swift", filePath = "/music/4.mp3", durationMs = 195_000L, isLiked = false, playCount = 0, hue = 250f, genre = "Chill Pop")
+        )
+        val recs = SmartAutoplayPicker.pickRecommendations(
+            currentSong = library[0],
+            currentQueue = listOf(library[0], library[2]),
+            library = library,
+            count = 4
+        )
+        assertEquals(2, recs.size)
+        assertEquals(2L, recs.first().id) // same artist + Khmer + close hue ranks above track 4
+
+        val mixes = SmartMixGenerator.generateMixes(library, nowHour = 23)
+        assertTrue(mixes.any { it.id == "mix_daily_rotation" })
+        assertTrue(mixes.any { it.id == "mix_khmer_vibes" })
+        assertTrue(mixes.any { it.id == "mix_night" })
+
+        val (currentStreak, longestStreak) = ListeningStatsStore.computeStreaks(
+            activeDayKeys = setOf("2026-12-10", "2026-12-11", "2026-12-12", "2026-12-14", "2026-12-15"),
+            todayKey = "2026-12-15"
+        )
+        assertEquals(2, currentStreak)
+        assertEquals(3, longestStreak)
+
+        val summary = ListeningStatsStore.buildWrappedSummary(
+            snap = ListeningStatsSnapshot(
+                totalSeconds = 600L,
+                totalPlays = 4,
+                khmerSeconds = 450L,
+                globalSeconds = 150L,
+                dailySeconds = mapOf("2026-12-15" to 300L),
+                artistSeconds = mapOf("VannDa" to 450L, "The Weeknd" to 150L),
+                trackSeconds = mapOf(1L to 450L)
+            ),
+            librarySongs = library,
+            todayKey = "2026-12-15"
+        )
+        assertEquals(10L, summary.totalMinutes)
+        assertEquals(5L, summary.todayMinutes)
+        assertEquals(0.75f, summary.khmerShare, 0.01f)
+        assertEquals("VannDa", summary.topArtists.first().artist)
+        assertEquals(1L, summary.topTrack?.id)
+
+        // Default EqSettings & studio reverb options
+        val eq = EqSettings()
+        assertEquals(0, eq.virtualizerStrength)
+        assertEquals(0, eq.reverbPreset)
+        assertTrue(REVERB_PRESET_OPTIONS.size >= 5)
     }
 }

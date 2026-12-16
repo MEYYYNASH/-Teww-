@@ -5,12 +5,20 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import androidx.media3.common.Player
 import com.example.data.AudioFileImporter
+import com.example.data.DailyMix
+import com.example.data.DuplicateGroup
+import com.example.data.DuplicateScanner
 import com.example.data.EqSettings
 import com.example.data.LibraryRepository
+import com.example.data.ListeningStatsStore
+import com.example.data.ListeningWrappedSummary
 import com.example.data.LyricsParser
 import com.example.data.SelfHostedServerType
 import com.example.data.SettingsDataStore
+import com.example.data.SmartAutoplayPicker
+import com.example.data.SmartMixGenerator
 import com.example.data.TracklistParser
 import com.example.data.UserPreferences
 import com.example.data.local.DownloadRecordEntity
@@ -44,6 +52,8 @@ import com.example.network.ServerLibrarySnapshot
 import com.example.network.ServerResult
 import com.example.network.ServerTrack
 import com.example.network.StreamingProvider
+import com.example.playback.AudioSpectrumAnalyzer
+import com.example.playback.AudioSpectrumFrame
 import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.playback.PlayerController
@@ -166,6 +176,9 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private val khmerTranslator = KhmerLyricsTranslator(
         cacheFile = File(application.filesDir, "khmer_lyrics_cache_v1.json")
     )
+    private val statsStore = ListeningStatsStore(
+        storageFile = File(application.filesDir, "listening_stats_v1.json")
+    )
     private val downloadEngine = DownloadManagerEngine.getInstance(application)
     private val selfHostedClient = SelfHostedServerClient()
     private val updateChecker = GitHubUpdateChecker()
@@ -174,7 +187,12 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         context = application,
         scope = viewModelScope,
         onTrackStarted = { songId ->
-            viewModelScope.launch { repository.markSongPlayed(songId) }
+            viewModelScope.launch {
+                repository.markSongPlayed(songId)
+                songs.value.firstOrNull { it.id == songId }?.let { played ->
+                    statsStore.recordPlayStarted(played)
+                }
+            }
         },
         onAutoTrackChanged = {
             if (_sleepTimerEndOfTrack.value) {
@@ -209,6 +227,22 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     val playbackState: StateFlow<PlaybackUiState> = playerController.state
     val apkDownloadStates: StateFlow<Map<String, ApkDownloadState>> = apkUpdateDownloader.states
     val eqHardwareInfo: StateFlow<EqHardwareInfo> = TewwAudioEffectsEngine.hardwareInfo
+    val spectrumFrame: StateFlow<AudioSpectrumFrame> = AudioSpectrumAnalyzer.spectrumFlow
+
+    val dailyMixes: StateFlow<List<DailyMix>> = songs
+        .map { SmartMixGenerator.generateMixes(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val wrappedSummary: StateFlow<ListeningWrappedSummary> = combine(
+        statsStore.snapshotFlow,
+        songs
+    ) { snap, library ->
+        ListeningStatsStore.buildWrappedSummary(snap, library)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ListeningWrappedSummary())
+
+    val duplicateGroups: StateFlow<List<DuplicateGroup>> = songs
+        .map { DuplicateScanner.findDuplicateGroups(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _selectedTab = MutableStateFlow(TewwTab.HOME)
     val selectedTab: StateFlow<TewwTab> = _selectedTab.asStateFlow()
@@ -283,6 +317,7 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricsFetchJob: Job? = null
     private var khmerTranslateJob: Job? = null
     private val autoFetchedLyricsKeys = mutableSetOf<String>()
+    private var lastAutoplayTriggerKey: String? = null
 
     init {
         playerController.connect()
@@ -291,6 +326,55 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             songs.collect { updated ->
                 playerController.refreshSongMetadata(updated)
+            }
+        }
+        // Listening Wrapped local tracker: logs active listening every 5s without cloud telemetry
+        viewModelScope.launch {
+            var tickCount = 0
+            while (true) {
+                delay(5_000L)
+                val state = playbackState.value
+                val song = state.currentSong
+                if (state.isPlaying && song != null) {
+                    tickCount++
+                    statsStore.recordListeningTick(
+                        song = song,
+                        deltaSeconds = 5,
+                        persistNow = (tickCount % 3 == 0)
+                    )
+                }
+            }
+        }
+        // Smart Queue Autoplay: seamlessly queues similar tracks when reaching end of final queue item
+        viewModelScope.launch {
+            playbackState.collect { st ->
+                val activeSong = st.currentSong
+                val atTail = st.queue.isNotEmpty() && st.currentIndex == st.queue.lastIndex
+                val nearEnd = st.durationMs > 15_000L &&
+                    st.positionMs > 0L &&
+                    (st.durationMs - st.positionMs) <= 12_000L
+                if (preferences.value.smartAutoplayEnabled &&
+                    st.repeatMode == Player.REPEAT_MODE_OFF &&
+                    st.isPlaying &&
+                    atTail &&
+                    nearEnd &&
+                    activeSong != null
+                ) {
+                    val triggerKey = "${activeSong.id}_${st.queue.size}"
+                    if (lastAutoplayTriggerKey != triggerKey) {
+                        lastAutoplayTriggerKey = triggerKey
+                        val picks = SmartAutoplayPicker.pickRecommendations(
+                            currentSong = activeSong,
+                            currentQueue = st.queue,
+                            library = songs.value,
+                            count = 4
+                        )
+                        if (picks.isNotEmpty()) {
+                            playerController.appendToQueue(picks)
+                            _snackbarMessage.value = "Auto-queued ${picks.size} similar tracks"
+                        }
+                    }
+                }
             }
         }
         // Automatically fetch synced online lyrics whenever the active playing track changes
@@ -1634,6 +1718,76 @@ class TewwViewModel(application: Application) : AndroidViewModel(application) {
                 "Downloads allowed on Wi-Fi and mobile data"
             }
         }
+    }
+
+    fun setVisualizerEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setVisualizerEnabled(enabled) }
+    }
+
+    fun setBeatGlowEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setBeatGlowEnabled(enabled) }
+    }
+
+    fun setSmartAutoplayEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setSmartAutoplayEnabled(enabled)
+            _snackbarMessage.value = if (enabled) {
+                "Smart Queue Autoplay enabled"
+            } else {
+                "Smart Queue Autoplay off"
+            }
+        }
+    }
+
+    fun playDailyMix(mix: DailyMix) {
+        if (mix.songs.isEmpty()) return
+        playerController.playQueue(mix.songs, 0)
+        _isNowPlayingOpen.value = true
+    }
+
+    fun saveDailyMixAsPlaylist(mix: DailyMix) {
+        if (mix.songs.isEmpty()) return
+        viewModelScope.launch {
+            val playlistId = repository.createPlaylist(mix.title)
+            for (track in mix.songs) {
+                if (track.id > 0L) {
+                    repository.addSongToPlaylist(playlistId, track.id)
+                }
+            }
+            _snackbarMessage.value = "Saved \"${mix.title}\" as a playlist"
+        }
+    }
+
+    fun removeDuplicateSongs(songsToRemove: List<SongEntity>) {
+        if (songsToRemove.isEmpty()) return
+        viewModelScope.launch {
+            val currentId = playbackState.value.currentSong?.id
+            var removedCount = 0
+            var freedBytes = 0L
+            for (s in songsToRemove) {
+                if (currentId == s.id) {
+                    playerController.onSongDeleted(s.id)
+                }
+                repository.removeSong(s)
+                removedCount++
+                freedBytes += s.fileSizeBytes.coerceAtLeast(0L)
+            }
+            if (playbackState.value.currentSong == null) {
+                _isNowPlayingOpen.value = false
+            }
+            refreshStorageFootprint()
+            val mb = freedBytes / (1024.0 * 1024.0)
+            _snackbarMessage.value = String.format(
+                java.util.Locale.US,
+                "Cleaned $removedCount duplicate tracks (%.1f MB freed)",
+                mb
+            )
+        }
+    }
+
+    fun clearListeningStats() {
+        statsStore.clearStats()
+        _snackbarMessage.value = "Listening stats cleared"
     }
 
     fun showToast(message: String) {

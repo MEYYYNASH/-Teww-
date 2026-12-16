@@ -200,6 +200,7 @@ fun TewwGlassBackdrop(
     musicOrbPrimary: Color? = null,
     musicOrbSecondary: Color? = null,
     showAmbientGlow: Boolean = true,
+    beatEnergy: Float = 0f,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -222,6 +223,7 @@ fun TewwGlassBackdrop(
     )
 
     val isPureAmoled = c.themeId == GlassThemeId.AMOLED && !showAmbientGlow
+    val beatPulse = beatEnergy.coerceIn(0f, 1f)
 
     Box(
         modifier = modifier
@@ -230,46 +232,48 @@ fun TewwGlassBackdrop(
             .drawBehind {
                 if (isPureAmoled) return@drawBehind
                 val amoledFactor = if (c.themeId == GlassThemeId.AMOLED) 0.42f else 1f
-                val primaryAlpha = (if (c.isDark) 0.28f else 0.24f) * amoledFactor
-                val secondaryAlpha = (if (c.isDark) 0.22f else 0.20f) * amoledFactor
-                val tertiaryAlpha = (if (c.isDark) 0.16f else 0.17f) * amoledFactor
+                val beatAlphaLift = beatPulse * 0.14f
+                val primaryAlpha = ((if (c.isDark) 0.28f else 0.24f) + beatAlphaLift) * amoledFactor
+                val secondaryAlpha = ((if (c.isDark) 0.22f else 0.20f) + beatAlphaLift * 0.7f) * amoledFactor
+                val tertiaryAlpha = ((if (c.isDark) 0.16f else 0.17f) + beatAlphaLift * 0.5f) * amoledFactor
+                val radiusScale = 1f + beatPulse * 0.10f
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            resolvedPrimary.copy(alpha = primaryAlpha),
+                            resolvedPrimary.copy(alpha = primaryAlpha.coerceAtMost(0.55f)),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.14f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.58f
+                        radius = size.maxDimension * 0.58f * radiusScale
                     ),
-                    radius = size.maxDimension * 0.58f,
+                    radius = size.maxDimension * 0.58f * radiusScale,
                     center = Offset(size.width * 0.14f, size.height * 0.08f)
                 )
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            resolvedSecondary.copy(alpha = secondaryAlpha),
+                            resolvedSecondary.copy(alpha = secondaryAlpha.coerceAtMost(0.50f)),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.92f, size.height * 0.42f),
-                        radius = size.maxDimension * 0.54f
+                        radius = size.maxDimension * 0.54f * radiusScale
                     ),
-                    radius = size.maxDimension * 0.54f,
+                    radius = size.maxDimension * 0.54f * radiusScale,
                     center = Offset(size.width * 0.92f, size.height * 0.42f)
                 )
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            resolvedTertiary.copy(alpha = tertiaryAlpha),
+                            resolvedTertiary.copy(alpha = tertiaryAlpha.coerceAtMost(0.42f)),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.25f, size.height * 0.88f),
-                        radius = size.maxDimension * 0.50f
+                        radius = size.maxDimension * 0.50f * radiusScale
                     ),
-                    radius = size.maxDimension * 0.50f,
+                    radius = size.maxDimension * 0.50f * radiusScale,
                     center = Offset(size.width * 0.25f, size.height * 0.88f)
                 )
             },

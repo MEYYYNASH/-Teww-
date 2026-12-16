@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.playback.AudioSpectrumFrame
 import com.example.playback.PlaybackUiState
 import com.example.ui.TewwTab
 import com.example.ui.theme.LocalTewwColors
@@ -265,6 +266,8 @@ fun FloatingMiniPlayer(
     onNextTrack: () -> Unit = {},
     onPreviousTrack: () -> Unit = {},
     dynamicPalette: ArtworkGlowPalette? = null,
+    spectrumFrame: AudioSpectrumFrame = AudioSpectrumFrame(),
+    visualizerEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val song = playbackState.currentSong ?: return
@@ -583,7 +586,11 @@ fun FloatingMiniPlayer(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (playbackState.isPlaying) {
-                                MiniEqPulseBars(tint = primaryGlow)
+                                MiniEqPulseBars(
+                                    tint = primaryGlow,
+                                    spectrumFrame = spectrumFrame,
+                                    visualizerEnabled = visualizerEnabled
+                                )
                             }
                             Text(
                                 text = song.artist,
@@ -666,7 +673,11 @@ fun FloatingMiniPlayer(
 }
 
 @Composable
-private fun MiniEqPulseBars(tint: Color) {
+private fun MiniEqPulseBars(
+    tint: Color,
+    spectrumFrame: AudioSpectrumFrame = AudioSpectrumFrame(),
+    visualizerEnabled: Boolean = true
+) {
     val transition = rememberInfiniteTransition(label = "miniEqBars")
     val bar1 by transition.animateFloat(
         initialValue = 0.30f,
@@ -686,12 +697,22 @@ private fun MiniEqPulseBars(tint: Color) {
         animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
         label = "eq3"
     )
+    val useLiveFft = visualizerEnabled && spectrumFrame.isActive && spectrumFrame.bands.size >= 14
+    val levels = if (useLiveFft) {
+        listOf(
+            spectrumFrame.bands[2].coerceIn(0.20f, 1.0f),
+            spectrumFrame.bands[7].coerceIn(0.20f, 1.0f),
+            spectrumFrame.bands[13].coerceIn(0.20f, 1.0f)
+        )
+    } else {
+        listOf(bar1, bar2, bar3)
+    }
     Row(
         modifier = Modifier.height(11.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        listOf(bar1, bar2, bar3).forEach { frac ->
+        levels.forEach { frac ->
             Box(
                 modifier = Modifier
                     .width(2.5.dp)

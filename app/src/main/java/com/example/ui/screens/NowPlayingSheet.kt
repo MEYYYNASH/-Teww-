@@ -60,6 +60,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,6 +92,7 @@ import com.example.data.EqSettings
 import com.example.data.LyricsParser
 import com.example.data.UserPreferences
 import com.example.data.local.SongEntity
+import com.example.playback.AudioSpectrumFrame
 import com.example.playback.EqHardwareInfo
 import com.example.playback.PlaybackUiState
 import com.example.ui.LyricsFetchUiState
@@ -106,6 +108,8 @@ import com.example.ui.components.EqualizerBottomSheet
 import com.example.ui.components.EqualizerIcon
 import com.example.ui.components.HeartIcon
 import com.example.ui.components.KhmerTranslationUiState
+import com.example.ui.components.LiveSpectrumVisualizer
+import com.example.ui.components.LyricPosterMakerSheet
 import com.example.ui.components.LyricsEditorDialog
 import com.example.ui.components.LyricsOptionsBottomSheet
 import com.example.ui.components.LyricsWebSearchDialog
@@ -181,7 +185,12 @@ fun NowPlayingSheet(
     onFetchLyricsOnline: (SongEntity, Boolean) -> Unit,
     onSearchLyricsOnline: (SongEntity, String, String) -> Unit,
     onSaveSongLyrics: (Long, String) -> Unit,
-    onPickLrcFileForSong: (Long) -> Unit
+    onPickLrcFileForSong: (Long) -> Unit,
+    spectrumFrame: AudioSpectrumFrame = AudioSpectrumFrame(),
+    onToggleVisualizer: (Boolean) -> Unit = {},
+    onToggleBeatGlow: (Boolean) -> Unit = {},
+    onToggleSmartAutoplay: (Boolean) -> Unit = {},
+    onShowToast: (String) -> Unit = {}
 ) {
     val song = playbackState.currentSong ?: return
     val c = LocalTewwColors.current
@@ -201,6 +210,8 @@ fun NowPlayingSheet(
     var showLyricsOptions by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
     var showLyricsSearchDialog by remember { mutableStateOf(false) }
+    var showLyricPosterSheet by remember { mutableStateOf(false) }
+    var posterInitialLine by remember { mutableIntStateOf(0) }
     var forceStudioColumns by remember { mutableStateOf(false) }
 
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
@@ -256,6 +267,7 @@ fun NowPlayingSheet(
 
     BackHandler(onBack = {
         when {
+            showLyricPosterSheet -> showLyricPosterSheet = false
             showSkinPicker -> showSkinPicker = false
             showLyricsSearchDialog -> showLyricsSearchDialog = false
             showLyricsEditor -> showLyricsEditor = false
@@ -356,6 +368,21 @@ fun NowPlayingSheet(
             auraPhase = auraPhase,
             modifier = Modifier.fillMaxSize()
         )
+        if (preferences.beatGlowEnabled && !preferences.reducedMotion && spectrumFrame.bassEnergy > 0.03f) {
+            val beatAlpha = (spectrumFrame.bassEnergy * 0.24f).coerceIn(0f, 0.26f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                skinPal.accent.copy(alpha = beatAlpha),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -461,6 +488,12 @@ fun NowPlayingSheet(
                         onOpenEq = { showEqSheet = true },
                         onOpenSpeed = { showSpeedSheet = true },
                         onOpenSleep = { showTimerDialog = true },
+                        spectrumFrame = spectrumFrame,
+                        visualizerEnabled = preferences.visualizerEnabled,
+                        onShareLyricPoster = { lineIdx ->
+                            posterInitialLine = lineIdx
+                            showLyricPosterSheet = true
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -602,6 +635,10 @@ fun NowPlayingSheet(
                                 onAutoFetchLyrics = { onFetchLyricsOnline(song, true) },
                                 onOpenWebSearch = { showLyricsSearchDialog = true },
                                 onSeekTo = onSeekTo,
+                                onShareLyricPoster = { lineIdx ->
+                                    posterInitialLine = lineIdx
+                                    showLyricPosterSheet = true
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
@@ -994,6 +1031,18 @@ fun NowPlayingSheet(
 
                             Spacer(modifier = Modifier.height(6.dp))
 
+                            if (preferences.visualizerEnabled) {
+                                LiveSpectrumVisualizer(
+                                    spectrumFrame = spectrumFrame,
+                                    skin = skin,
+                                    primaryColor = skinPal.accent,
+                                    secondaryColor = skinPal.secondary,
+                                    reduceMotion = preferences.reducedMotion,
+                                    compact = true,
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                )
+                            }
+
                             // Skin-specific Scrubber (Concave Bezier Arc for Arc Halo, Hairline for Editorial Mono, Waveform for others)
                             when (skin) {
                                 PlayerSkinId.ARC_HALO -> {
@@ -1222,6 +1271,8 @@ fun NowPlayingSheet(
                     queue = playbackState.queue,
                     currentIndex = playbackState.currentIndex,
                     onSelectIndex = onSelectQueueIndex,
+                    smartAutoplayEnabled = preferences.smartAutoplayEnabled,
+                    onToggleSmartAutoplay = onToggleSmartAutoplay,
                     onDismiss = { showQueueSheet = false }
                 )
             }
@@ -1231,6 +1282,10 @@ fun NowPlayingSheet(
                     eqSettings = eqSettings,
                     hardwareInfo = eqHardwareInfo,
                     onUpdateEq = onUpdateEqSettings,
+                    visualizerEnabled = preferences.visualizerEnabled,
+                    beatGlowEnabled = preferences.beatGlowEnabled,
+                    onToggleVisualizer = onToggleVisualizer,
+                    onToggleBeatGlow = onToggleBeatGlow,
                     onDismiss = { showEqSheet = false }
                 )
             }
@@ -1264,7 +1319,25 @@ fun NowPlayingSheet(
                     onOpenWebSearch = { showLyricsSearchDialog = true },
                     onPickLrcFile = { onPickLrcFileForSong(song.id) },
                     onOpenEditor = { showLyricsEditor = true },
+                    onOpenLyricPoster = {
+                        posterInitialLine = activeLyricIndex.coerceAtLeast(0)
+                        showLyricPosterSheet = true
+                    },
                     onDismiss = { showLyricsOptions = false }
+                )
+            }
+
+            if (showLyricPosterSheet) {
+                LyricPosterMakerSheet(
+                    song = song,
+                    rawLyrics = effectiveLyrics,
+                    khmerTranslation = khmerTranslationState.translation,
+                    khmerFontOption = preferences.khmerFontOption,
+                    initialLineIndex = posterInitialLine,
+                    primaryGlow = glowPalette.primaryGlow,
+                    secondaryGlow = glowPalette.secondaryGlow,
+                    onShowToast = onShowToast,
+                    onDismiss = { showLyricPosterSheet = false }
                 )
             }
         }

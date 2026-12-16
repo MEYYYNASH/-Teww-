@@ -21,6 +21,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,7 +102,9 @@ fun LibraryScreen(
     onRequestEditMetadata: (SongEntity) -> Unit,
     onRequestRemoveSong: (SongEntity) -> Unit,
     onOpenExternalUrl: (String) -> Unit,
-    onSearchYouTube: (String) -> Unit
+    onSearchYouTube: (String) -> Unit,
+    duplicateCount: Int = 0,
+    onOpenDuplicateCleaner: () -> Unit = {}
 ) {
     val c = LocalTewwColors.current
     var openSmartPlaylist by remember(subTab) { mutableStateOf<SmartPlaylistKind?>(null) }
@@ -287,6 +292,40 @@ fun LibraryScreen(
 
         when (subTab) {
             LibrarySubTab.ALL -> {
+                if (duplicateCount > 0) {
+                    item(key = "library_duplicate_banner") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(c.softTint)
+                                .border(1.dp, c.accent.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                                .clickable(onClick = onOpenDuplicateCleaner)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("library_duplicate_banner"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CleaningServices,
+                                contentDescription = "Clean duplicate tracks",
+                                tint = c.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "$duplicateCount duplicate tracks found",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = c.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Clean",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = c.accent
+                            )
+                        }
+                    }
+                }
                 if (displayedSongs.isEmpty()) {
                     item(key = "library_empty_all") {
                         LibraryEmptyStateCard(

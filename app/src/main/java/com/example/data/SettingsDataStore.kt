@@ -36,7 +36,9 @@ data class EqSettings(
     val enabled: Boolean = false,
     val presetName: String = "Flat",
     val bandLevelsMb: List<Int> = listOf(0, 0, 0, 0, 0),
-    val bassBoostStrength: Int = 0
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0,
+    val reverbPreset: Int = 0
 )
 
 data class UserPreferences(
@@ -49,6 +51,9 @@ data class UserPreferences(
     val inlineKhmerTranslation: Boolean = false,
     val lyricsOffsetMs: Long = 0L,
     val reducedMotion: Boolean = false,
+    val visualizerEnabled: Boolean = true,
+    val beatGlowEnabled: Boolean = true,
+    val smartAutoplayEnabled: Boolean = true,
     val darkMode: Boolean = true,
     val saveCopyToLibrary: Boolean = true,
     val exportToMusicFolder: Boolean = true,
@@ -76,6 +81,9 @@ class SettingsDataStore(private val context: Context) {
         val INLINE_KHMER_TRANSLATION = booleanPreferencesKey("inline_khmer_translation_v1")
         val LYRICS_OFFSET_MS = longPreferencesKey("lyrics_timing_offset_ms_v1")
         val REDUCED_MOTION = booleanPreferencesKey("lyrics_reduced_motion_v1")
+        val VISUALIZER_ENABLED = booleanPreferencesKey("live_spectrum_visualizer_v1")
+        val BEAT_GLOW_ENABLED = booleanPreferencesKey("beat_reactive_glow_v1")
+        val SMART_AUTOPLAY_ENABLED = booleanPreferencesKey("smart_queue_autoplay_v1")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled_v2")
         val SAVE_COPY = booleanPreferencesKey("save_copy_to_library")
         val EXPORT_MUSIC_FOLDER = booleanPreferencesKey("export_to_music_folder")
@@ -93,6 +101,8 @@ class SettingsDataStore(private val context: Context) {
         val EQ_PRESET = stringPreferencesKey("eq_preset_name")
         val EQ_BANDS_CSV = stringPreferencesKey("eq_bands_mb_csv")
         val EQ_BASS = intPreferencesKey("eq_bass_boost_strength")
+        val EQ_VIRTUALIZER = intPreferencesKey("eq_virtualizer_strength_v1")
+        val EQ_REVERB = intPreferencesKey("eq_reverb_preset_v1")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.tewwDataStore.data.map { prefs ->
@@ -115,6 +125,9 @@ class SettingsDataStore(private val context: Context) {
             inlineKhmerTranslation = prefs[Keys.INLINE_KHMER_TRANSLATION] ?: false,
             lyricsOffsetMs = (prefs[Keys.LYRICS_OFFSET_MS] ?: 0L).coerceIn(-5000L, 5000L),
             reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
+            visualizerEnabled = prefs[Keys.VISUALIZER_ENABLED] ?: true,
+            beatGlowEnabled = prefs[Keys.BEAT_GLOW_ENABLED] ?: true,
+            smartAutoplayEnabled = prefs[Keys.SMART_AUTOPLAY_ENABLED] ?: true,
             darkMode = resolvedTheme.isDark,
             saveCopyToLibrary = prefs[Keys.SAVE_COPY] ?: true,
             exportToMusicFolder = prefs[Keys.EXPORT_MUSIC_FOLDER] ?: true,
@@ -132,7 +145,9 @@ class SettingsDataStore(private val context: Context) {
                 enabled = prefs[Keys.EQ_ENABLED] ?: false,
                 presetName = prefs[Keys.EQ_PRESET] ?: "Flat",
                 bandLevelsMb = bands,
-                bassBoostStrength = (prefs[Keys.EQ_BASS] ?: 0).coerceIn(0, 1000)
+                bassBoostStrength = (prefs[Keys.EQ_BASS] ?: 0).coerceIn(0, 1000),
+                virtualizerStrength = (prefs[Keys.EQ_VIRTUALIZER] ?: 0).coerceIn(0, 1000),
+                reverbPreset = (prefs[Keys.EQ_REVERB] ?: 0).coerceIn(0, 6)
             )
         )
     }
@@ -174,6 +189,18 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setReducedMotion(enabled: Boolean) {
         context.tewwDataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
+    }
+
+    suspend fun setVisualizerEnabled(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.VISUALIZER_ENABLED] = enabled }
+    }
+
+    suspend fun setBeatGlowEnabled(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.BEAT_GLOW_ENABLED] = enabled }
+    }
+
+    suspend fun setSmartAutoplayEnabled(enabled: Boolean) {
+        context.tewwDataStore.edit { it[Keys.SMART_AUTOPLAY_ENABLED] = enabled }
     }
 
     suspend fun setDarkMode(enabled: Boolean) {
@@ -220,6 +247,8 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.EQ_PRESET] = eq.presetName
             it[Keys.EQ_BANDS_CSV] = safeBands.joinToString(",")
             it[Keys.EQ_BASS] = eq.bassBoostStrength.coerceIn(0, 1000)
+            it[Keys.EQ_VIRTUALIZER] = eq.virtualizerStrength.coerceIn(0, 1000)
+            it[Keys.EQ_REVERB] = eq.reverbPreset.coerceIn(0, 6)
         }
     }
 

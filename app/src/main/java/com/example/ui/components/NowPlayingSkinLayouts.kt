@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.SongEntity
+import com.example.playback.AudioSpectrumFrame
 import com.example.playback.PlaybackUiState
 import com.example.ui.theme.KhmerFontOption
 import com.example.ui.theme.LocalTewwColors
@@ -607,6 +608,9 @@ fun SidewaysStudioPlayerLayout(
     onOpenEq: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenSleep: () -> Unit,
+    spectrumFrame: AudioSpectrumFrame = AudioSpectrumFrame(),
+    visualizerEnabled: Boolean = true,
+    onShareLyricPoster: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -681,7 +685,8 @@ fun SidewaysStudioPlayerLayout(
                 onRetryKhmerTranslate = onRetryKhmerTranslate,
                 onAutoFetchLyrics = onAutoFetchLyrics,
                 onOpenWebSearch = onOpenWebSearch,
-                onSeekTo = onSeekTo
+                onSeekTo = onSeekTo,
+                onShareLyricPoster = onShareLyricPoster
             )
         }
 
@@ -696,6 +701,16 @@ fun SidewaysStudioPlayerLayout(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (visualizerEnabled) {
+                LiveSpectrumVisualizer(
+                    spectrumFrame = spectrumFrame,
+                    skin = skin,
+                    primaryColor = skinPal.accent,
+                    secondaryColor = skinPal.secondary,
+                    reduceMotion = reducedMotionPref,
+                    compact = true
+                )
+            }
             // Scrubber
             Slider(
                 value = sliderFraction,

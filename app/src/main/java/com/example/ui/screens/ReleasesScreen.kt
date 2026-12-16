@@ -331,11 +331,12 @@ fun ReleasesScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• 6 Now Playing Player Skins (Classic Glass, Pop Sticker, Full-Bleed, Arc Halo, Vinyl Turntable Analog, Editorial Mono) + 3-Column Sideways Studio Mode\n" +
-                        "• AMOLED True Black & Material You Dynamic Album-Art theming with full app glow sync\n" +
-                        "• 5 Synced Lyrics Animations (Slide Up, Blur Fade, grapheme-safe Karaoke Fill, Typewriter, Pop Zoom) + manual timing offset & Reduced Motion\n" +
-                        "• Bundled full-Unicode Khmer fonts (Kantumruy Pro, Noto Sans Khmer, Koulen, Dangrek)\n" +
-                        "• Real-time 130+ language to Khmer (ខ្មែរ) inline lyrics translation with floating 1-tap pill & 200-song offline cache",
+                    text = "• Live 20-Band FFT Spectrum Visualizer & Beat-Reactive Ambient Glow across all 6 player skins\n" +
+                        "• 3D Surround Virtualizer + Studio Reverb FX presets inside the Equalizer deck\n" +
+                        "• Personalized Daily Mixes & Mood Playlists (Daily Rotation, Khmer Vibes ខ្មែរ, Evening Chill)\n" +
+                        "• Offline Listening Wrapped & Stats Dashboard (minutes, streaks, peak vibe, Khmer vs Global %)\n" +
+                        "• Shareable 1080×1350 Lyric Poster Card Maker with 4 card themes, Khmer inline translations & gallery save\n" +
+                        "• Smart Queue Autoplay & Duplicate Track Cleaner keeping your best lossless/liked copies",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted
                 )
