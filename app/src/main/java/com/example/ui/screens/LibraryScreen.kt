@@ -84,8 +84,10 @@ import com.example.ui.components.EditorialSongRow
 import com.example.ui.components.FolderIcon
 import com.example.ui.components.HeartIcon
 import com.example.ui.components.ListIcon
+import com.example.ui.components.PlayIcon
 import com.example.ui.components.PlusIcon
 import com.example.ui.components.SearchIcon
+import com.example.ui.components.ShuffleIcon
 import com.example.ui.components.TimerIcon
 import com.example.ui.components.TrashIcon
 import com.example.ui.theme.LocalTewwColors
@@ -564,6 +566,63 @@ fun LibraryScreen(
                             )
                         }
                     } else {
+                        item(key = "library_play_shuffle_bar") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .clip(CircleShape)
+                                        .background(c.accent)
+                                        .clickable {
+                                            displayedSongs.firstOrNull()?.let { first ->
+                                                onPlayFromQueue(displayedSongs, first)
+                                            }
+                                        }
+                                        .testTag("library_play_all_button"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    PlayIcon(tint = c.onAccent, size = 16.dp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Play",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.onAccent
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .clip(CircleShape)
+                                        .background(c.segmentedBg)
+                                        .border(1.dp, c.border, CircleShape)
+                                        .clickable {
+                                            val shuffled = displayedSongs.shuffled()
+                                            shuffled.firstOrNull()?.let { first ->
+                                                onPlayFromQueue(shuffled, first)
+                                            }
+                                        }
+                                        .testTag("library_shuffle_all_button"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    ShuffleIcon(tint = c.text, size = 16.dp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Shuffle",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.text
+                                    )
+                                }
+                            }
+                        }
                         items(displayedSongs, key = { it.id }) { song ->
                             SelectableSongRowWrapper(
                                 song = song,

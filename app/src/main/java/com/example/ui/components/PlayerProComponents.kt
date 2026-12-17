@@ -294,15 +294,15 @@ fun WaveformScrubber(
     onScrubFinished: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val barCount = 52
+    val barCount = 64
     val amplitudes = remember(trackSeed) {
         val baseHash = trackSeed.hashCode()
         List(barCount) { i ->
-            val phase = (i * 0.42f) + ((baseHash and 0xFF) * 0.03f)
+            val phase = (i * 0.38f) + ((baseHash and 0xFF) * 0.03f)
             val waveA = abs(sin(phase))
-            val waveB = abs(sin(phase * 1.93f + ((baseHash ushr 8) and 0x3F) * 0.1f))
-            val envelope = sin((i.toFloat() / (barCount - 1)) * Math.PI).toFloat().coerceIn(0.25f, 1f)
-            (0.22f + (waveA * 0.48f + waveB * 0.30f) * envelope).coerceIn(0.18f, 1f)
+            val waveB = abs(sin(phase * 1.87f + ((baseHash ushr 8) and 0x3F) * 0.1f))
+            val envelope = sin((i.toFloat() / (barCount - 1)) * Math.PI).toFloat().coerceIn(0.20f, 1f)
+            (0.18f + (waveA * 0.48f + waveB * 0.34f) * envelope).coerceIn(0.14f, 1f)
         }
     }
 
@@ -353,9 +353,9 @@ fun WaveformScrubber(
             }
             .testTag("player_waveform_scrubber")
     ) {
-        val gap = 3.dp.toPx()
+        val gap = 2.2.dp.toPx()
         val totalGap = gap * (barCount - 1)
-        val barWidth = ((size.width - totalGap) / barCount).coerceAtLeast(2.dp.toPx())
+        val barWidth = ((size.width - totalGap) / barCount).coerceAtLeast(1.8.dp.toPx())
         val maxBarHeight = size.height * 0.88f
         val centerY = size.height / 2f
         val activeBarIndex = (progressFraction * barCount).toInt().coerceIn(0, barCount - 1)

@@ -243,26 +243,26 @@ data class TewwPalette(
     val segmentedBg: Color
 )
 
-/** 1. Midnight Dark — Obsidian OLED + Electric Violet & Sky Cyan frost */
+/** 1. Midnight Dark — Obsidian slate + refined violet & crisp sky accent */
 val MidnightGlassPalette = TewwPalette(
     themeId = GlassThemeId.MIDNIGHT,
     isDark = true,
-    bg = Color(0xFF060711),
-    card = Color(0xBD141528),
-    cardOpaque = Color(0xFF131426),
-    border = Color(0x38A5B4FC),
-    glassHighlight = Color(0x30FFFFFF),
+    bg = Color(0xFF0A0B12),
+    card = Color(0xE0141622),
+    cardOpaque = Color(0xFF141622),
+    border = Color(0x26FFFFFF),
+    glassHighlight = Color(0x28FFFFFF),
     orbPrimary = Color(0xFF7C3AED),
     orbSecondary = Color(0xFF2563EB),
     orbTertiary = Color(0xFF0EA5E9),
-    text = Color(0xFFF6F7FF),
-    muted = Color(0xFFA6ACC8),
+    text = Color(0xFFF6F7FB),
+    muted = Color(0xFF9EA4B8),
     accent = Color(0xFF8B5CF6),
     accentSecondary = Color(0xFF38BDF8),
     coral = Color(0xFFFF7A59),
     onAccent = Color(0xFFFFFFFF),
-    softTint = Color(0x388B5CF6),
-    segmentedBg = Color(0x881C1E38)
+    softTint = Color(0x2B8B5CF6),
+    segmentedBg = Color(0xFF1A1D2B)
 )
 
 /** 2. AMOLED True Black — Pure #000000 zero-glow OLED black with crisp silver-cyan accents */
@@ -375,26 +375,26 @@ val SakuraGlassPalette = TewwPalette(
     segmentedBg = Color(0x88351C42)
 )
 
-/** 7. Arctic Light — Luminous Glacial Ice Light Frost + Glacier Sapphire & Cyan */
+/** 7. Arctic Light — Crisp Editorial Porcelain + Ink-Slate contrast */
 val ArcticGlassPalette = TewwPalette(
     themeId = GlassThemeId.ARCTIC,
     isDark = false,
-    bg = Color(0xFFEAF2FC),
-    card = Color(0xCCFFFFFF),
-    cardOpaque = Color(0xFFF7FAFF),
-    border = Color(0x99FFFFFF),
-    glassHighlight = Color(0xE6FFFFFF),
-    orbPrimary = Color(0xFF60A5FA),
-    orbSecondary = Color(0xFF22D3EE),
-    orbTertiary = Color(0xFF818CF8),
-    text = Color(0xFF0F172A),
-    muted = Color(0xFF475569),
-    accent = Color(0xFF2563EB),
-    accentSecondary = Color(0xFF0891B2),
+    bg = Color(0xFFF7F8FA),
+    card = Color(0xF5FFFFFF),
+    cardOpaque = Color(0xFFFFFFFF),
+    border = Color(0x1412131A),
+    glassHighlight = Color(0xF2FFFFFF),
+    orbPrimary = Color(0xFF94A3B8),
+    orbSecondary = Color(0xFF64748B),
+    orbTertiary = Color(0xFFCBD5E1),
+    text = Color(0xFF12131A),
+    muted = Color(0xFF6B7280),
+    accent = Color(0xFF161822),
+    accentSecondary = Color(0xFF3B4254),
     coral = Color(0xFFE11D48),
     onAccent = Color(0xFFFFFFFF),
-    softTint = Color(0x282563EB),
-    segmentedBg = Color(0xB3DCE7F7)
+    softTint = Color(0x1412131A),
+    segmentedBg = Color(0xFFECEEF2)
 )
 
 fun paletteForTheme(themeId: GlassThemeId): TewwPalette = when (themeId) {
@@ -455,16 +455,16 @@ val LightEditorialPalette: TewwPalette = ArcticGlassPalette
  */
 fun coverGradientForHue(hue: Float, isDark: Boolean): List<Color> {
     val h1 = ((hue % 360f) + 360f) % 360f
-    val h2 = (h1 + 38f) % 360f
+    val h2 = (h1 + 28f) % 360f
     return if (isDark) {
         listOf(
-            hslColor(h1, 0.48f, 0.34f),
-            hslColor(h2, 0.52f, 0.18f)
+            hslColor(h1, 0.24f, 0.24f),
+            hslColor(h2, 0.28f, 0.14f)
         )
     } else {
         listOf(
-            hslColor(h1, 0.38f, 0.56f),
-            hslColor(h2, 0.44f, 0.38f)
+            hslColor(h1, 0.22f, 0.36f),
+            hslColor(h2, 0.26f, 0.22f)
         )
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,21 +93,35 @@ fun EditorialSongRow(
     val c = LocalTewwColors.current
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val rowShape = RoundedCornerShape(18.dp)
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .tewwSpringLayout()
-                .tewwGlassSurface(
-                    colors = c,
-                    shape = RoundedCornerShape(22.dp),
-                    accented = isCurrent
+                .then(
+                    if (isCurrent) {
+                        Modifier
+                            .shadow(
+                                elevation = if (c.isDark) 10.dp else 6.dp,
+                                shape = rowShape,
+                                ambientColor = c.accent.copy(alpha = 0.14f),
+                                spotColor = Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.08f)
+                            )
+                            .clip(rowShape)
+                            .background(if (c.isDark) c.cardOpaque else Color.White)
+                            .border(1.dp, c.accent.copy(alpha = if (c.isDark) 0.42f else 0.22f), rowShape)
+                    } else {
+                        Modifier
+                            .clip(rowShape)
+                            .background(Color.Transparent)
+                    }
                 )
                 .combinedClickable(
                     onClick = onPlay,
                     onLongClick = { menuExpanded = true }
                 )
-                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
                 .testTag("song_row_${song.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -121,7 +137,12 @@ fun EditorialSongRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
-                    style = titleStyleForText(song.title, MaterialTheme.typography.titleMedium),
+                    style = titleStyleForText(
+                        song.title,
+                        MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
+                        )
+                    ),
                     color = if (isCurrent) c.accent else c.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -131,34 +152,23 @@ fun EditorialSongRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val subtitleText = buildString {
+                        append(song.artist)
+                        if (song.durationMs > 0L) append(" \u00B7 ${formatDurationMs(song.durationMs)}")
+                    }
                     Text(
-                        text = song.artist,
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (song.formatLabel.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(c.segmentedBg)
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = song.formatLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.muted
-                            )
-                        }
-                    }
                     LyricsParser.lyricsTagLabel(song.lyricsText)?.let { lyricsTag ->
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(c.softTint)
-                                .border(1.dp, c.accent.copy(alpha = 0.45f), CircleShape)
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
                                 .testTag("song_lyrics_tag_${song.id}")
                         ) {
@@ -172,11 +182,11 @@ fun EditorialSongRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(2.dp))
 
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onToggleLike)
                     .testTag("like_song_${song.id}")
@@ -187,9 +197,28 @@ fun EditorialSongRow(
                 contentAlignment = Alignment.Center
             ) {
                 HeartIcon(
-                    tint = if (song.isLiked) c.accent else c.muted,
+                    tint = if (song.isLiked) c.accent else c.muted.copy(alpha = 0.72f),
                     filled = song.isLiked,
-                    size = 20.dp
+                    size = 19.dp
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable { menuExpanded = true }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "More options for ${song.title}"
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = null,
+                    tint = c.muted.copy(alpha = 0.78f),
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

@@ -137,10 +137,10 @@ fun TewwBottomDockScrim(
             .background(
                 Brush.verticalGradient(
                     0.0f to Color.Transparent,
-                    0.26f to c.bg.copy(alpha = if (c.isDark) 0.52f else 0.62f),
-                    0.54f to c.bg.copy(alpha = if (c.isDark) 0.86f else 0.92f),
-                    0.80f to c.bg.copy(alpha = if (c.isDark) 0.96f else 0.98f),
-                    1.0f to c.bg.copy(alpha = if (c.isDark) 0.99f else 1.0f)
+                    0.22f to c.bg.copy(alpha = if (c.isDark) 0.65f else 0.72f),
+                    0.46f to c.bg.copy(alpha = if (c.isDark) 0.94f else 0.96f),
+                    0.68f to c.bg,
+                    1.0f to c.bg
                 )
             )
     )
@@ -185,9 +185,10 @@ fun FloatingPillNavBar(
     }
 
     val dockBaseAlpha = optical.controlSurfaceAlpha(c.isDark, strong = true)
+        .coerceAtLeast(if (c.isDark) 0.92f else 0.96f)
     val dockFillTop = c.cardOpaque.copy(alpha = dockBaseAlpha)
     val dockFillBottom = c.cardOpaque.copy(
-        alpha = (dockBaseAlpha - 0.03f).coerceIn(if (c.isDark) 0.64f else 0.78f, 0.98f)
+        alpha = (dockBaseAlpha - 0.02f).coerceIn(if (c.isDark) 0.90f else 0.94f, 0.99f)
     )
     val specularAlpha = optical.specularRimAlpha
     val dockBorderBrush = Brush.verticalGradient(
@@ -756,6 +757,14 @@ fun FloatingMiniPlayer(
         label = "miniPlayScale"
     )
 
+    val dockBg = if (c.isDark) Color(0xFF161925) else Color(0xFF141620)
+    val dockSurface = dockBg.copy(alpha = (miniGlassAlpha.coerceAtLeast(0.95f)))
+    val dockText = Color(0xFFF8F9FC)
+    val dockMuted = Color(0xFFB0B6C8)
+    val dockPlayBg = Color(0xFFFFFFFF)
+    val dockPlayIcon = Color(0xFF12131A)
+    val miniShape = RoundedCornerShape(22.dp)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -783,24 +792,15 @@ fun FloatingMiniPlayer(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
+                .height(64.dp)
                 .shadow(
-                    elevation = if (optical.performanceMode) 10.dp else if (c.isDark) 20.dp else 14.dp,
-                    shape = CircleShape,
-                    ambientColor = primaryGlow.copy(alpha = if (c.isDark) 0.44f else 0.25f),
-                    spotColor = primaryGlow.copy(alpha = if (c.isDark) 0.34f else 0.16f)
+                    elevation = if (optical.performanceMode) 8.dp else 18.dp,
+                    shape = miniShape,
+                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.50f else 0.22f),
+                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.24f)
                 )
-                .clip(CircleShape)
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            c.cardOpaque.copy(alpha = miniGlassAlpha),
-                            c.cardOpaque.copy(
-                                alpha = (miniGlassAlpha - 0.03f).coerceIn(if (c.isDark) 0.64f else 0.78f, 0.98f)
-                            )
-                        )
-                    )
-                )
+                .clip(miniShape)
+                .background(dockSurface)
         ) {
             if (!optical.performanceMode && !song.artworkPath.isNullOrBlank()) {
                 val context = LocalContext.current
@@ -821,49 +821,39 @@ fun FloatingMiniPlayer(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(if (c.isDark) 0.24f else 0.16f)
+                        .alpha(0.16f)
                         .tewwOpticalBlur(radiusDp = miniBlurDp)
+                )
+            }
+
+            // Crisp hairline progress bar along the bottom edge of the dock
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(Color.White.copy(alpha = 0.08f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(smoothProgress.coerceIn(0f, 1f))
+                        .background(Brush.horizontalGradient(listOf(primaryGlow, secondaryGlow)))
                 )
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                c.cardOpaque.copy(alpha = (miniGlassAlpha * 0.94f).coerceIn(if (c.isDark) 0.60f else 0.76f, 0.97f)),
-                                c.cardOpaque.copy(alpha = (miniGlassAlpha * 0.88f).coerceIn(if (c.isDark) 0.56f else 0.72f, 0.95f))
-                            )
-                        )
-                    )
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (c.isDark) 0.09f else 0.20f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                primaryGlow.copy(alpha = (if (c.isDark) 0.22f else 0.13f) + pullUpFraction * 0.10f),
-                                secondaryGlow.copy(alpha = if (c.isDark) 0.10f else 0.06f),
-                                Color.Transparent
-                            )
-                        )
-                    )
                     .border(
                         width = 1.dp,
-                        brush = Brush.horizontalGradient(
+                        brush = Brush.verticalGradient(
                             colors = listOf(
-                                primaryGlow.copy(alpha = (if (c.isDark) 0.55f else 0.42f) + pullUpFraction * 0.30f),
-                                Color.White.copy(alpha = optical.specularRimAlpha),
-                                c.border
+                                Color.White.copy(alpha = 0.16f),
+                                Color.White.copy(alpha = 0.06f)
                             )
                         ),
-                        shape = CircleShape
+                        shape = miniShape
                     )
                     .pointerInput(song.id) {
                         detectDragGestures(
@@ -926,7 +916,7 @@ fun FloatingMiniPlayer(
                         )
                     }
                     .clickable(onClick = onOpenNowPlaying)
-                    .padding(start = 8.dp, end = 6.dp)
+                    .padding(start = 10.dp, end = 6.dp)
                     .testTag("mini_player_bar"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -942,17 +932,17 @@ fun FloatingMiniPlayer(
                 }
             }
 
-            // Concentric circular spinning artwork + live dynamic progress ring + swipe-track slide
+            // Rounded-square album artwork with subtle elevation & swipe slide transition
             AnimatedContent(
                 targetState = "${song.id}_${song.artworkPath}",
                 transitionSpec = {
                     val dir = lastTrackDirection
                     (slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 420f)) { (it * 0.45f * dir).toInt() } +
-                        scaleIn(initialScale = 0.84f, animationSpec = spring(dampingRatio = 0.78f)) +
+                        scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.78f)) +
                         fadeIn(tween(200)))
                         .togetherWith(
                             slideOutHorizontally(tween(180)) { (-it * 0.45f * dir).toInt() } +
-                                scaleOut(targetScale = 0.84f, animationSpec = tween(160)) +
+                                scaleOut(targetScale = 0.88f, animationSpec = tween(160)) +
                                 fadeOut(tween(140))
                         )
                 },
@@ -960,62 +950,22 @@ fun FloatingMiniPlayer(
             ) { _ ->
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(44.dp)
                         .graphicsLayer {
                             translationX = animDragX * 0.25f
-                            rotationZ = animDragX * 0.12f
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeWidth = 2.6.dp.toPx()
-                        val pad = strokeWidth / 2f
-                        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                        drawArc(
-                            color = primaryGlow.copy(alpha = if (c.isDark) 0.22f else 0.16f),
-                            startAngle = 0f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth)
-                        )
-                        drawArc(
-                            brush = Brush.sweepGradient(listOf(primaryGlow, secondaryGlow, primaryGlow)),
-                            startAngle = -90f,
-                            sweepAngle = 360f * smoothProgress,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .graphicsLayer { rotationZ = discRotation }
-                            .clip(CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CoverArtThumb(
-                            artworkPath = song.artworkPath,
-                            hue = song.hue,
-                            size = 42.dp,
-                            cornerRadius = 21.dp
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(c.cardOpaque.copy(alpha = 0.88f))
-                                .border(1.dp, primaryGlow.copy(alpha = 0.7f), CircleShape)
-                        )
-                    }
+                    CoverArtThumb(
+                        artworkPath = song.artworkPath,
+                        hue = song.hue,
+                        size = 44.dp,
+                        cornerRadius = 12.dp
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.width(11.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
             // Animated track title + artist following finger drag horizontally
             Box(
@@ -1046,7 +996,7 @@ fun FloatingMiniPlayer(
                                 song.title,
                                 MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                             ),
-                            color = c.text,
+                            color = dockText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1065,7 +1015,7 @@ fun FloatingMiniPlayer(
                             Text(
                                 text = song.artist,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = c.muted,
+                                color = dockMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1088,7 +1038,7 @@ fun FloatingMiniPlayer(
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            // Dynamic music-themed Play / Pause button (48dp interactive target)
+            // High-contrast crisp circular Play / Pause button (48dp interactive target)
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -1103,19 +1053,19 @@ fun FloatingMiniPlayer(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .graphicsLayer {
                             scaleX = playButtonScale
                             scaleY = playButtonScale
                         }
                         .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(primaryGlow, secondaryGlow))),
+                        .background(dockPlayBg),
                     contentAlignment = Alignment.Center
                 ) {
                     if (playbackState.isPlaying) {
-                        PauseIcon(tint = onGlow, size = 17.dp)
+                        PauseIcon(tint = dockPlayIcon, size = 16.dp)
                     } else {
-                        PlayIcon(tint = onGlow, size = 17.dp)
+                        PlayIcon(tint = dockPlayIcon, size = 16.dp)
                     }
                 }
             }
@@ -1136,7 +1086,7 @@ fun FloatingMiniPlayer(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                SkipNextIcon(tint = c.text.copy(alpha = 0.85f), size = 19.dp)
+                SkipNextIcon(tint = dockText.copy(alpha = 0.88f), size = 19.dp)
             }
             }
         }
@@ -1264,10 +1214,32 @@ fun CoverArtThumb(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            MusicNoteSmallIcon(
-                tint = Color.White.copy(alpha = 0.72f),
-                size = (size.value * 0.42f).coerceIn(16f, 44f).dp
-            )
+            // Refined concentric vinyl emblem for tracks without embedded artwork
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+            ) {
+                val r = size.minDimension * 0.34f
+                val ctr = center
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.14f),
+                    radius = r,
+                    center = ctr,
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.24f),
+                    radius = r * 0.56f,
+                    center = ctr,
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.72f),
+                    radius = r * 0.18f,
+                    center = ctr
+                )
+            }
         }
     }
 }

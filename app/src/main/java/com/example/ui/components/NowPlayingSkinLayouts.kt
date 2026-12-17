@@ -115,17 +115,17 @@ fun resolveSkinPalette(
     val opRatio = ((glassOpacity.coerceIn(0.35f, 0.98f) - 0.35f) / 0.63f).coerceIn(0f, 1f)
     return when (skin) {
         PlayerSkinId.CLASSIC_GLASS -> SkinSurfacePalette(
-            bgTop = dynPrimary.copy(alpha = if (c.isDark) 0.42f else 0.28f),
+            bgTop = dynPrimary.copy(alpha = if (c.isDark) 0.22f else 0.08f),
             bgBottom = c.bg,
             textPrimary = c.text,
             textMuted = c.muted,
-            accent = dynPrimary,
-            secondary = dynSecondary,
-            onAccent = dynOnPrimary,
+            accent = if (c.isDark) dynPrimary else c.accent,
+            secondary = if (c.isDark) dynSecondary else c.accentSecondary,
+            onAccent = if (c.isDark) dynOnPrimary else c.onAccent,
             pillBg = c.cardOpaque.copy(
-                alpha = if (c.isDark) (0.28f + 0.56f * opRatio) else (0.48f + 0.44f * opRatio)
+                alpha = if (c.isDark) (0.55f + 0.35f * opRatio) else (0.82f + 0.15f * opRatio)
             ),
-            pillBorder = c.glassHighlight,
+            pillBorder = c.border,
             isDarkCanvas = c.isDark
         )
         PlayerSkinId.POP_STICKER -> SkinSurfacePalette(
@@ -396,10 +396,9 @@ fun SkinArtworkStage(
 
     when (skin) {
         PlayerSkinId.CLASSIC_GLASS -> {
-            Column(
+            Box(
                 modifier = modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentAlignment = Alignment.Center
             ) {
                 AnimatedContent(
                     targetState = classicGlassVinylMode,
@@ -410,16 +409,37 @@ fun SkinArtworkStage(
                     label = "classicVinylSleeveToggle"
                 ) { showVinyl ->
                     if (showVinyl) {
-                        VinylTurntablePlatter(
-                            artworkPath = song.artworkPath,
-                            hue = song.hue,
-                            isPlaying = isPlaying,
-                            progressFraction = progressFraction,
-                            goldStudioLighting = false,
-                            showPeekingSleeve = false,
-                            accentColor = skinPal.accent,
-                            modifier = Modifier.widthIn(max = 290.dp)
-                        )
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            VinylTurntablePlatter(
+                                artworkPath = song.artworkPath,
+                                hue = song.hue,
+                                isPlaying = isPlaying,
+                                progressFraction = progressFraction,
+                                goldStudioLighting = false,
+                                showPeekingSleeve = false,
+                                accentColor = skinPal.accent,
+                                modifier = Modifier.widthIn(max = 290.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(8.dp)
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(skinPal.pillBg)
+                                    .border(1.dp, skinPal.pillBorder, CircleShape)
+                                    .clickable(onClick = onToggleClassicVinylMode)
+                                    .testTag("classic_glass_vinyl_toggle")
+                                    .semantics { contentDescription = "Switch to Sleeve View" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Image,
+                                    contentDescription = "Sleeve View",
+                                    tint = skinPal.textPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     } else {
                         val cachedRatio = rememberArtworkAspectRatio(song.artworkPath)
                         var measuredRatio by remember(song.id, song.artworkPath) {
@@ -438,14 +458,14 @@ fun SkinArtworkStage(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            val maxStageW = minOf(maxWidth, 324.dp)
-                            val maxStageH = if (maxStageW < 240.dp) 210.dp else 316.dp
+                            val maxStageW = minOf(maxWidth, 316.dp)
+                            val maxStageH = if (maxStageW < 240.dp) 210.dp else 308.dp
                             val targetW = minOf(maxStageW, maxStageH * animatedFrameRatio)
                             val targetH = targetW / animatedFrameRatio
                             val shadowColor = if (skinPal.isDarkCanvas) {
-                                Color.Black.copy(alpha = 0.45f)
+                                Color.Black.copy(alpha = 0.55f)
                             } else {
-                                Color.Black.copy(alpha = 0.14f)
+                                Color.Black.copy(alpha = 0.22f)
                             }
 
                             Box(
@@ -457,34 +477,27 @@ fun SkinArtworkStage(
                                     }
                                     .shadow(
                                         elevation = if (skinPal.isDarkCanvas) {
-                                            if (isPlaying) 18.dp else 8.dp
+                                            if (isPlaying) 24.dp else 14.dp
                                         } else {
-                                            4.dp
+                                            if (isPlaying) 18.dp else 10.dp
                                         },
-                                        shape = RoundedCornerShape(28.dp),
+                                        shape = RoundedCornerShape(24.dp),
                                         ambientColor = shadowColor,
                                         spotColor = shadowColor
                                     )
-                                    .clip(RoundedCornerShape(28.dp))
+                                    .clip(RoundedCornerShape(24.dp))
                                     .border(
                                         width = 1.dp,
-                                        brush = Brush.linearGradient(
-                                            listOf(
-                                                Color.White.copy(alpha = if (skinPal.isDarkCanvas) 0.36f else 0.72f),
-                                                skinPal.accent.copy(alpha = 0.24f),
-                                                Color.Black.copy(alpha = if (skinPal.isDarkCanvas) 0.22f else 0.08f)
-                                            )
-                                        ),
-                                        shape = RoundedCornerShape(28.dp)
+                                        color = if (skinPal.isDarkCanvas) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f),
+                                        shape = RoundedCornerShape(24.dp)
                                     )
                             ) {
-                                // Subtle blurred edge aura only if extreme panorama/portrait exceeds frame bounds
                                 if ((rawRatio < 0.60f || rawRatio > 1.85f) && !song.artworkPath.isNullOrBlank()) {
                                     CoverArtThumb(
                                         artworkPath = song.artworkPath,
                                         hue = song.hue,
                                         size = targetW,
-                                        cornerRadius = 28.dp,
+                                        cornerRadius = 24.dp,
                                         contentScale = ContentScale.Crop,
                                         trimLetterbox = true,
                                         fillContainer = true,
@@ -498,41 +511,38 @@ fun SkinArtworkStage(
                                     artworkPath = song.artworkPath,
                                     hue = song.hue,
                                     size = targetW,
-                                    cornerRadius = 28.dp,
+                                    cornerRadius = 24.dp,
                                     contentScale = if (rawRatio in 0.60f..1.85f) ContentScale.Crop else ContentScale.Fit,
                                     trimLetterbox = true,
                                     fillContainer = true,
                                     onImageAspectRatio = { measuredRatio = it },
                                     modifier = Modifier.fillMaxSize()
                                 )
+
+                                // Subtle corner icon to toggle Vinyl Platter without adding extra clutter below art
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp)
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.45f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                        .clickable(onClick = onToggleClassicVinylMode)
+                                        .testTag("classic_glass_vinyl_toggle")
+                                        .semantics { contentDescription = "Switch to Vinyl Platter" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Album,
+                                        contentDescription = "Vinyl Platter",
+                                        tint = Color.White.copy(alpha = 0.92f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-
-                // Vinyl / Sleeve Frosted Glass Toggle Pill
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(skinPal.pillBg)
-                        .border(1.dp, skinPal.pillBorder, CircleShape)
-                        .clickable(onClick = onToggleClassicVinylMode)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag("classic_glass_vinyl_toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (classicGlassVinylMode) Icons.Rounded.Image else Icons.Rounded.Album,
-                        contentDescription = "Toggle Vinyl or Sleeve view",
-                        tint = skinPal.accent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = if (classicGlassVinylMode) "Sleeve View" else "Vinyl Platter",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = skinPal.textPrimary
-                    )
                 }
             }
         }

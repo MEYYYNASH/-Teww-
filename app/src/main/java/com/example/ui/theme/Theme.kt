@@ -283,10 +283,10 @@ fun TewwGlassBackdrop(
                     return@drawBehind
                 }
 
-                val beatAlphaLift = beatPulse * 0.14f
-                val primaryAlpha = ((if (c.isDark) 0.28f else 0.24f) + beatAlphaLift) * amoledFactor
-                val secondaryAlpha = ((if (c.isDark) 0.22f else 0.20f) + beatAlphaLift * 0.7f) * amoledFactor
-                val tertiaryAlpha = ((if (c.isDark) 0.16f else 0.17f) + beatAlphaLift * 0.5f) * amoledFactor
+                val beatAlphaLift = beatPulse * 0.10f
+                val primaryAlpha = ((if (c.isDark) 0.18f else 0.08f) + beatAlphaLift) * amoledFactor
+                val secondaryAlpha = ((if (c.isDark) 0.14f else 0.06f) + beatAlphaLift * 0.7f) * amoledFactor
+                val tertiaryAlpha = ((if (c.isDark) 0.10f else 0.05f) + beatAlphaLift * 0.5f) * amoledFactor
                 val radiusScale = 1f + beatPulse * 0.10f
 
                 drawCircle(
@@ -350,18 +350,18 @@ fun Modifier.tewwGlassSurface(
 
     val opacityScale = optical.glassOpacity.coerceIn(0.35f, 0.98f)
     val baseTopAlpha = if (strong) {
-        if (colors.isDark) 0.90f else 0.95f
+        if (colors.isDark) 0.94f else 0.97f
     } else {
-        if (colors.isDark) 0.74f else 0.84f
+        if (colors.isDark) 0.84f else 0.92f
     }
     val baseBottomAlpha = if (strong) {
-        if (colors.isDark) 0.78f else 0.86f
+        if (colors.isDark) 0.88f else 0.94f
     } else {
-        if (colors.isDark) 0.58f else 0.72f
+        if (colors.isDark) 0.74f else 0.86f
     }
-    val factor = 0.58f + 0.42f * opacityScale
-    val topAlpha = (baseTopAlpha * factor).coerceIn(if (colors.isDark) 0.48f else 0.66f, 0.98f)
-    val bottomAlpha = (baseBottomAlpha * factor).coerceIn(if (colors.isDark) 0.40f else 0.56f, 0.95f)
+    val factor = 0.70f + 0.30f * opacityScale
+    val topAlpha = (baseTopAlpha * factor).coerceIn(if (colors.isDark) 0.62f else 0.80f, 0.99f)
+    val bottomAlpha = (baseBottomAlpha * factor).coerceIn(if (colors.isDark) 0.56f else 0.74f, 0.97f)
 
     val tintAlpha = when {
         accented && colors.isDark -> 0.18f
