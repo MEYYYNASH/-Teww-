@@ -118,7 +118,7 @@ object DownloadNotificationHelper {
         }
 
         return NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notif_teww_wave)
             .setContentTitle(heading)
             .setContentText(subtitle)
             .setOngoing(!isPaused)
@@ -158,7 +158,7 @@ object DownloadNotificationHelper {
             "Saved to offline Library"
         }
         val notif = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notif_teww_wave)
             .setContentTitle("Downloaded: $title")
             .setContentText(text)
             .setAutoCancel(true)
@@ -185,7 +185,7 @@ object DownloadNotificationHelper {
         } else 0
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notif_teww_wave)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
 

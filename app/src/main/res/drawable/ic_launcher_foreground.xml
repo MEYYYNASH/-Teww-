@@ -1,8 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/teww_wave_icon_1797368870366"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft ambient wave glow -->
+    <path
+        android:pathData="M27,56 C33,56 36,68 42,68 C48,68 49,38 54,38 C59,38 60,68 66,68 C72,68 75,56 81,56"
+        android:strokeWidth="15"
+        android:strokeAlpha="0.22"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="27"
+                android:startY="54"
+                android:endX="81"
+                android:endY="54">
+                <item android:offset="0" android:color="#FF5B7BFF" />
+                <item android:offset="0.5" android:color="#FFB06CFF" />
+                <item android:offset="1" android:color="#FFFF7A59" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft radial glow behind playhead dot -->
+    <path android:pathData="M54,22 A16,16 0 1,0 54,54 A16,16 0 1,0 54,22 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="38"
+                android:gradientRadius="16">
+                <item android:offset="0" android:color="#8CFFFFFF" />
+                <item android:offset="1" android:color="#00B06CFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp main wave stroke -->
+    <path
+        android:pathData="M27,56 C33,56 36,68 42,68 C48,68 49,38 54,38 C59,38 60,68 66,68 C72,68 75,56 81,56"
+        android:strokeWidth="7.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="27"
+                android:startY="54"
+                android:endX="81"
+                android:endY="54">
+                <item android:offset="0" android:color="#FF5B7BFF" />
+                <item android:offset="0.5" android:color="#FFB06CFF" />
+                <item android:offset="1" android:color="#FFFF7A59" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Playhead dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,32.4 A5.6,5.6 0 1,0 54,43.6 A5.6,5.6 0 1,0 54,32.4 Z" />
+</vector>
