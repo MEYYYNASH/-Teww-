@@ -749,4 +749,48 @@ class ExampleUnitTest {
         assertTrue(GitHubUpdateChecker.isNewerVersion("3.0.0-beta.1", "2.10.0"))
         assertTrue(GitHubUpdateChecker.isNewerVersion("3.0.0", "2.10.0"))
     }
+
+    @Test
+    fun `github releases atom and expanded assets fallback parse accurately`() {
+        val sampleAtom = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <id>tag:github.com,2008:Repository/1/v3.0.2</id>
+                <updated>2026-12-17T04:05:44Z</updated>
+                <link rel="alternate" type="text/html" href="https://github.com/MEYYYNASH/-Teww-/releases/tag/v3.0.2"/>
+                <title>TEWW Music v3.0.2</title>
+                <content type="html">&lt;p&gt;Redesigned icon &amp;amp; bug fixes.&lt;/p&gt;</content>
+              </entry>
+              <entry>
+                <id>tag:github.com,2008:Repository/1/v3.0.1</id>
+                <updated>2026-12-17T03:43:00Z</updated>
+                <link rel="alternate" type="text/html" href="https://github.com/MEYYYNASH/-Teww-/releases/tag/v3.0.1"/>
+                <title>TEWW Music v3.0.1</title>
+                <content type="html">&lt;p&gt;Tools drawer fix.&lt;/p&gt;</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val parsed = GitHubUpdateChecker.parseReleasesAtomXml(sampleAtom, "3.0.1")
+        assertEquals(2, parsed.size)
+        assertEquals("v3.0.2", parsed[0].tagName)
+        assertTrue(parsed[0].isLatest)
+        assertTrue(parsed[0].isNewerThanInstalled)
+        assertFalse(parsed[0].isInstalled)
+        assertEquals("2026-12-17", parsed[0].publishedDate)
+        assertTrue(parsed[0].changelog.contains("Redesigned icon & bug fixes."))
+        assertTrue(parsed[1].isInstalled)
+
+        val sampleAssetsHtml = """
+            <ul>
+              <li><a href="/MEYYYNASH/-Teww-/releases/download/v3.0.2/SHA256SUMS.txt">SHA256SUMS.txt</a><span>88 Bytes</span></li>
+              <li><a href="/MEYYYNASH/-Teww-/releases/download/v3.0.2/TEWW-Music-v3.0.2.apk">TEWW-Music-v3.0.2.apk</a><span>25.7 MB</span></li>
+            </ul>
+        """.trimIndent()
+        val assets = GitHubUpdateChecker.parseExpandedAssetsHtml(sampleAssetsHtml)
+        assertEquals("https://github.com/MEYYYNASH/-Teww-/releases/download/v3.0.2/TEWW-Music-v3.0.2.apk", assets.apkDownloadUrl)
+        assertEquals("TEWW-Music-v3.0.2.apk", assets.apkFileName)
+        assertEquals("https://github.com/MEYYYNASH/-Teww-/releases/download/v3.0.2/SHA256SUMS.txt", assets.sha256AssetUrl)
+        assertTrue(assets.apkSizeBytes > 25_000_000L)
+    }
 }
