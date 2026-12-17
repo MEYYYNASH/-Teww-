@@ -1220,7 +1220,7 @@ fun CoverArtThumb(
                     .fillMaxSize()
                     .padding(4.dp)
             ) {
-                val r = size.minDimension * 0.34f
+                val r = this.size.minDimension * 0.34f
                 val ctr = center
                 drawCircle(
                     color = Color.White.copy(alpha = 0.14f),
