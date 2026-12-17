@@ -688,11 +688,13 @@ class NewPipeMusicEngine(
             val vid = sourceUrl?.let { LinkImportService.extractYouTubeVideoId(it) }
                 ?: extractVideoIdFromThumbnailUrl(primaryArtworkUrl)
             val ordered = LinkedHashSet<String>()
+            if (vid != null) {
+                ordered.add("https://i.ytimg.com/vi/$vid/maxresdefault.jpg")
+            }
             normalizeYouTubeArtworkUrl(primaryArtworkUrl, vid)?.let { ordered.add(it) }
             if (vid != null) {
                 ordered.add("https://i.ytimg.com/vi/$vid/sddefault.jpg")
                 ordered.add("https://i.ytimg.com/vi/$vid/hqdefault.jpg")
-                ordered.add("https://i.ytimg.com/vi/$vid/maxresdefault.jpg")
                 ordered.add("https://i.ytimg.com/vi/$vid/mqdefault.jpg")
             }
             return ordered.toList()

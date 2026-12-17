@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -99,6 +100,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.ArtworkFramingEngine
 import com.example.playback.AudioSpectrumFrame
 import com.example.playback.PlaybackUiState
 import com.example.ui.TewwTab
@@ -800,13 +803,20 @@ fun FloatingMiniPlayer(
                 )
         ) {
             if (!optical.performanceMode && !song.artworkPath.isNullOrBlank()) {
+                val context = LocalContext.current
                 val artModel: Any = if (song.artworkPath.startsWith("http", ignoreCase = true)) {
                     song.artworkPath
                 } else {
                     File(song.artworkPath)
                 }
+                val bgRequest = remember(artModel, context) {
+                    ImageRequest.Builder(context)
+                        .data(artModel)
+                        .transformations(ArtworkFramingEngine.BorderlessTransformation)
+                        .build()
+                }
                 AsyncImage(
-                    model = artModel,
+                    model = bgRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -1195,15 +1205,20 @@ fun CoverArtThumb(
     hue: Float,
     size: Dp,
     cornerRadius: Dp = 12.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    trimLetterbox: Boolean = true,
+    fillContainer: Boolean = false,
+    onImageAspectRatio: ((Float) -> Unit)? = null
 ) {
     val c = LocalTewwColors.current
+    val context = LocalContext.current
     val shape = RoundedCornerShape(cornerRadius)
     val stops = remember(hue, c.isDark) { coverGradientForHue(hue, c.isDark) }
 
     Box(
         modifier = modifier
-            .size(size)
+            .then(if (fillContainer) Modifier else Modifier.size(size))
             .clip(shape)
             .background(Brush.linearGradient(colors = stops)),
         contentAlignment = Alignment.Center
@@ -1216,10 +1231,29 @@ fun CoverArtThumb(
             } else {
                 File(artworkPath)
             }
+            val request = remember(model, trimLetterbox, context) {
+                ImageRequest.Builder(context)
+                    .data(model)
+                    .crossfade(180)
+                    .apply {
+                        if (trimLetterbox) {
+                            transformations(ArtworkFramingEngine.BorderlessTransformation)
+                        }
+                    }
+                    .build()
+            }
             AsyncImage(
-                model = model,
+                model = request,
                 contentDescription = "Cover artwork",
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
+                onSuccess = { state ->
+                    val d = state.result.drawable
+                    if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+                        onImageAspectRatio?.invoke(
+                            d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
         } else {

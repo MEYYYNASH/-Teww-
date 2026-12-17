@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.ArtworkFramingEngine
 import com.example.data.local.SongEntity
 import com.example.ui.theme.GlassThemeId
 import com.example.ui.theme.LocalOpticalGlassConfig
@@ -1112,13 +1115,20 @@ fun OpticalGlassPlaybackControlsSheet(
                         )
                 ) {
                     if (!artworkPath.isNullOrBlank()) {
+                        val context = LocalContext.current
                         val artModel: Any = if (artworkPath.startsWith("http", ignoreCase = true)) {
                             artworkPath
                         } else {
                             File(artworkPath)
                         }
+                        val req = remember(artModel, context) {
+                            ImageRequest.Builder(context)
+                                .data(artModel)
+                                .transformations(ArtworkFramingEngine.BorderlessTransformation)
+                                .build()
+                        }
                         AsyncImage(
-                            model = artModel,
+                            model = req,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

@@ -990,24 +990,26 @@ class DownloadManagerEngine(
                     if (decoded.width < 160 && artworkUrl.contains("ytimg.com") && !artworkUrl.contains("mqdefault")) {
                         return@use null
                     }
+                    val trimmed = com.example.data.ArtworkFramingEngine.trimLetterboxAndPillarbox(decoded)
                     val maxDim = 1024
-                    val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
-                        val scale = maxDim.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+                    val scaled = if (trimmed.width > maxDim || trimmed.height > maxDim) {
+                        val scale = maxDim.toFloat() / maxOf(trimmed.width, trimmed.height).toFloat()
                         Bitmap.createScaledBitmap(
-                            decoded,
-                            (decoded.width * scale).toInt().coerceAtLeast(1),
-                            (decoded.height * scale).toInt().coerceAtLeast(1),
+                            trimmed,
+                            (trimmed.width * scale).toInt().coerceAtLeast(1),
+                            (trimmed.height * scale).toInt().coerceAtLeast(1),
                             true
                         )
                     } else {
-                        decoded
+                        trimmed
                     }
                     try {
                         FileOutputStream(out).use { fos ->
                             scaled.compress(Bitmap.CompressFormat.JPEG, 92, fos)
                         }
                     } finally {
-                        if (scaled !== decoded) scaled.recycle()
+                        if (scaled !== trimmed && scaled !== decoded) scaled.recycle()
+                        if (trimmed !== decoded) trimmed.recycle()
                     }
                 } finally {
                     decoded.recycle()

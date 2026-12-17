@@ -303,18 +303,28 @@ open class TewwPlayerWidgetProvider(
                 }
                 val opts = BitmapFactory.Options().apply { inSampleSize = sample }
                 val raw = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return@runCatching null
-                val scaled = Bitmap.createScaledBitmap(raw, targetPx, targetPx, true)
-                if (scaled !== raw) raw.recycle()
+                val trimmed = com.example.data.ArtworkFramingEngine.trimLetterboxAndPillarbox(raw)
+                if (trimmed !== raw) raw.recycle()
 
                 val output = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(output)
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 val rect = RectF(0f, 0f, targetPx.toFloat(), targetPx.toFloat())
                 val radius = (targetPx * 0.18f)
                 canvas.drawRoundRect(rect, radius, radius, paint)
                 paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-                canvas.drawBitmap(scaled, 0f, 0f, paint)
-                scaled.recycle()
+
+                // Center-fill preserving aspect ratio (zero squashing)
+                val scale = maxOf(
+                    targetPx.toFloat() / trimmed.width.coerceAtLeast(1),
+                    targetPx.toFloat() / trimmed.height.coerceAtLeast(1)
+                )
+                val dstW = trimmed.width * scale
+                val dstH = trimmed.height * scale
+                val dstLeft = (targetPx - dstW) / 2f
+                val dstTop = (targetPx - dstH) / 2f
+                canvas.drawBitmap(trimmed, null, RectF(dstLeft, dstTop, dstLeft + dstW, dstTop + dstH), paint)
+                trimmed.recycle()
                 output
             }.getOrNull()
         }

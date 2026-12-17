@@ -526,7 +526,13 @@ object LyricCardBitmapRenderer {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             val sample = (maxOf(bounds.outWidth, bounds.outHeight) / targetPx).coerceAtLeast(1)
-            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            val raw = BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sample }
+            ) ?: return@runCatching null
+            val trimmed = com.example.data.ArtworkFramingEngine.trimLetterboxAndPillarbox(raw)
+            if (trimmed !== raw) raw.recycle()
+            trimmed
         }.getOrNull()
     }
 }

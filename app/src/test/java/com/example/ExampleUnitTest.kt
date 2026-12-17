@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.ArtworkFramingEngine
 import com.example.data.AudioFileImporter
 import com.example.data.DuplicateScanner
 import com.example.data.EqSettings
@@ -678,5 +679,49 @@ class ExampleUnitTest {
 
         assertTrue(GitHubUpdateChecker.isNewerVersion("2.10.0", "2.9.0"))
         assertFalse(GitHubUpdateChecker.isNewerVersion("2.10.0", "2.10.0"))
+    }
+
+    @Test
+    fun artworkFramingEngineStripsBlackAndGreyBarsWithoutCroppingCleanArt() {
+        // 1) Simulate 100x100 frame with outer black top/bottom bars (12px each)
+        //    and inner dark grey pillarboxes (14px left/right), enclosing a colorful portrait.
+        val w = 100
+        val h = 100
+        val boxedPixels = IntArray(w * h) { idx ->
+            val x = idx % w
+            val y = idx / w
+            when {
+                y < 12 || y >= 88 -> 0xFF000000.toInt() // top/bottom black letterbox
+                x < 14 || x >= 86 -> 0xFF333333.toInt() // inner grey pillarbox
+                else -> {
+                    val r = ((x * 5 + y * 3) % 180) + 40
+                    val g = ((x * 2 + y * 7) % 160) + 50
+                    val b = ((x * 3 + y * 4) % 200) + 30
+                    (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                }
+            }
+        }
+        val bounds = ArtworkFramingEngine.detectContentBoundsFromPixels(boxedPixels, w, h)
+        assertEquals(14, bounds[0])
+        assertEquals(12, bounds[1])
+        assertEquals(86, bounds[2])
+        assertEquals(88, bounds[3])
+
+        // 2) Clean full-bleed colorful album cover should NOT be trimmed on any edge
+        val cleanPixels = IntArray(w * h) { idx ->
+            val x = idx % w
+            val y = idx / w
+            val r = (x * 2 + 40).coerceAtMost(255)
+            val g = (y * 2 + 30).coerceAtMost(255)
+            val b = (((x + y) * 2) % 220) + 20
+            (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val cleanBounds = ArtworkFramingEngine.detectContentBoundsFromPixels(cleanPixels, w, h)
+        assertEquals(0, cleanBounds[0])
+        assertEquals(0, cleanBounds[1])
+        assertEquals(w, cleanBounds[2])
+        assertEquals(h, cleanBounds[3])
+
+        assertTrue(GitHubUpdateChecker.isNewerVersion("3.0.0", "2.10.0"))
     }
 }

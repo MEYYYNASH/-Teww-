@@ -305,8 +305,8 @@ fun ReleasesScreen(
             }
         }
 
-        // Built-in v2.10.0 Release Highlights Card
-        item(key = "releases_v2100_highlights") {
+        // Built-in v3.0.0 Release Highlights Card
+        item(key = "releases_v300_highlights") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -314,14 +314,14 @@ fun ReleasesScreen(
                     .background(c.card)
                     .border(1.dp, c.accent.copy(alpha = 0.42f), RoundedCornerShape(26.dp))
                     .padding(20.dp)
-                    .testTag("release_v2100_notes_card")
+                    .testTag("release_v300_notes_card")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatusPill(label = "v${BuildConfig.VERSION_NAME}", bgColor = c.accent, textColor = c.onAccent)
-                    StatusPill(label = "Fast Launch + Frosted Dock", bgColor = c.softTint, textColor = c.accent)
+                    StatusPill(label = "Full-Frame Artwork", bgColor = c.softTint, textColor = c.accent)
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -331,10 +331,10 @@ fun ReleasesScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• Faster 1.75s Cold Launch & Inline Quick-Start: cut launch delay in half while keeping the animated TEWW wave reveal crisp, plus an inline Midnight / AMOLED / Crisp Light appearance switcher right inside empty Home\n" +
-                        "• High-Contrast Frosted Dock Scrim & WCAG Glass Floor: deeper bottom fade scrim and tuned light/dark glass opacity floors prevent scrolled track titles from bleeding through the Floating Mini-Player and Pill Nav Bar\n" +
-                        "• Optical Liquid Glass Controls & Lyrics Tags: live Blur Radius & Glass Opacity sliders inside Now Playing, 120Hz Performance Mode, LRC/LYRICS track badges + Lyrics Library tab, and Mood Sound Lab presets\n" +
-                        "• Full TEWW Suite: Adaptive 5/10-Band EQ with Per-Device Profiles, A–B Loop, 8s Sleep Fade, YouTube/Link Import, Khmer Lyric Translation, 1080p MP4 Share Studio, and 5 Theme-Synced Widgets",
+                    text = "• Full-Frame Uncropped Cover Artwork: automatic two-pass border trimmer strips black YouTube letterboxes and grey side pillarboxes from every song cover, while Now Playing Sleeve & Editorial Mono frames adapt smoothly to each photo's true portrait, square, or wide aspect ratio with zero cropping\n" +
+                        "• HD Borderless YouTube Art Priority: prioritizes 1280×720 maxresdefault thumbnails and trims imported M4A/MP3 & widget artwork without aspect distortion\n" +
+                        "• Faster 1.75s Cold Launch, Inline Quick-Start & High-Contrast Frosted Dock: instant Midnight / AMOLED / Crisp Light starter strip and WCAG-tuned dock scrims with zero text bleed-through\n" +
+                        "• Full TEWW Studio Suite: Optical Liquid Glass Sliders, LRC/LYRICS Track Badges + Lyrics Tab, Mood Sound Lab, Adaptive 5/10-Band EQ, Khmer Lyric Translation, and 1080p MP4 Share Studio",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted
                 )

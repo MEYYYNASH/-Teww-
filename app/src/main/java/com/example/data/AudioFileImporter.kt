@@ -183,7 +183,32 @@ class AudioFileImporter(private val context: Context) {
             if (saveArtwork) {
                 val artFile = File(artworkDir, "${file.nameWithoutExtension}.jpg")
                 runCatching {
-                    FileOutputStream(artFile).use { it.write(artworkBytes) }
+                    val decoded = BitmapFactory.decodeByteArray(artworkBytes, 0, artworkBytes.size)
+                    if (decoded != null) {
+                        val trimmed = ArtworkFramingEngine.trimLetterboxAndPillarbox(decoded)
+                        if (trimmed !== decoded) decoded.recycle()
+                        val maxDim = 1024
+                        val scaled = if (trimmed.width > maxDim || trimmed.height > maxDim) {
+                            val scale = maxDim.toFloat() / maxOf(trimmed.width, trimmed.height).toFloat()
+                            Bitmap.createScaledBitmap(
+                                trimmed,
+                                (trimmed.width * scale).toInt().coerceAtLeast(1),
+                                (trimmed.height * scale).toInt().coerceAtLeast(1),
+                                true
+                            ).also { if (it !== trimmed) trimmed.recycle() }
+                        } else {
+                            trimmed
+                        }
+                        try {
+                            FileOutputStream(artFile).use { out ->
+                                scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                            }
+                        } finally {
+                            scaled.recycle()
+                        }
+                    } else {
+                        FileOutputStream(artFile).use { it.write(artworkBytes) }
+                    }
                     artworkPath = artFile.absolutePath
                 }
             }
@@ -226,23 +251,25 @@ class AudioFileImporter(private val context: Context) {
             val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: return@withContext null
             if (rawBytes.isEmpty()) return@withContext null
-            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            val rawDecoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
                 ?: return@withContext null
+            val trimmed = ArtworkFramingEngine.trimLetterboxAndPillarbox(rawDecoded)
+            if (trimmed !== rawDecoded) rawDecoded.recycle()
             val maxDim = 1024
-            val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
-                val scale = maxDim.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+            val scaled = if (trimmed.width > maxDim || trimmed.height > maxDim) {
+                val scale = maxDim.toFloat() / maxOf(trimmed.width, trimmed.height).toFloat()
                 Bitmap.createScaledBitmap(
-                    decoded,
-                    (decoded.width * scale).toInt().coerceAtLeast(1),
-                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    trimmed,
+                    (trimmed.width * scale).toInt().coerceAtLeast(1),
+                    (trimmed.height * scale).toInt().coerceAtLeast(1),
                     true
-                ).also { if (it !== decoded) decoded.recycle() }
+                ).also { if (it !== trimmed) trimmed.recycle() }
             } else {
-                decoded
+                trimmed
             }
             val dest = File(artworkDir, "cover_${UUID.randomUUID()}.jpg")
             FileOutputStream(dest).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
             }
             scaled.recycle()
             dest.absolutePath

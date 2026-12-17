@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +46,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -66,7 +71,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.ArtworkFramingEngine
 import com.example.data.local.SongEntity
+import com.example.data.rememberArtworkAspectRatio
 import com.example.playback.AudioSpectrumFrame
 import com.example.playback.PlaybackUiState
 import com.example.ui.theme.KhmerFontOption
@@ -199,6 +207,7 @@ fun SkinBackdropLayer(
         when (skin) {
             PlayerSkinId.CLASSIC_GLASS -> {
                 // Blurred dynamic album art backdrop + frosted liquid gradient veil
+                val context = LocalContext.current
                 Box(modifier = Modifier.fillMaxSize().background(skinPal.bgBottom))
                 if (!artworkPath.isNullOrBlank()) {
                     val model: Any = if (artworkPath.startsWith("http", ignoreCase = true)) {
@@ -206,8 +215,14 @@ fun SkinBackdropLayer(
                     } else {
                         File(artworkPath)
                     }
+                    val req = remember(model, context) {
+                        ImageRequest.Builder(context)
+                            .data(model)
+                            .transformations(ArtworkFramingEngine.BorderlessTransformation)
+                            .build()
+                    }
                     AsyncImage(
-                        model = model,
+                        model = req,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -258,6 +273,7 @@ fun SkinBackdropLayer(
 
             PlayerSkinId.FULL_BLEED -> {
                 // Edge-to-edge full-bleed album art fading into deep album-tinted gradient
+                val context = LocalContext.current
                 Box(modifier = Modifier.fillMaxSize().background(Color(0xFF07080D)))
                 if (!artworkPath.isNullOrBlank()) {
                     val model: Any = if (artworkPath.startsWith("http", ignoreCase = true)) {
@@ -265,8 +281,14 @@ fun SkinBackdropLayer(
                     } else {
                         File(artworkPath)
                     }
+                    val req = remember(model, context) {
+                        ImageRequest.Builder(context)
+                            .data(model)
+                            .transformations(ArtworkFramingEngine.BorderlessTransformation)
+                            .build()
+                    }
                     AsyncImage(
-                        model = model,
+                        model = req,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -396,41 +418,82 @@ fun SkinArtworkStage(
                             modifier = Modifier.widthIn(max = 290.dp)
                         )
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 290.dp)
-                                .aspectRatio(1f)
-                                .graphicsLayer {
-                                    scaleX = artScale
-                                    scaleY = artScale
-                                }
-                                .shadow(
-                                    elevation = if (isPlaying) 24.dp else 10.dp,
-                                    shape = RoundedCornerShape(30.dp),
-                                    ambientColor = skinPal.accent.copy(alpha = 0.55f),
-                                    spotColor = skinPal.accent.copy(alpha = 0.45f)
-                                )
-                                .clip(RoundedCornerShape(30.dp))
-                                .border(
-                                    width = 1.25.dp,
-                                    brush = Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.45f),
-                                            skinPal.accent.copy(alpha = 0.42f),
-                                            skinPal.secondary.copy(alpha = 0.25f)
-                                        )
-                                    ),
-                                    shape = RoundedCornerShape(30.dp)
-                                )
+                        val cachedRatio = rememberArtworkAspectRatio(song.artworkPath)
+                        var measuredRatio by remember(song.id, song.artworkPath) {
+                            mutableStateOf<Float?>(null)
+                        }
+                        val rawRatio = (measuredRatio ?: cachedRatio).coerceIn(0.45f, 2.25f)
+                        val animatedFrameRatio by animateFloatAsState(
+                            targetValue = rawRatio.coerceIn(0.60f, 1.85f),
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
+                            label = "classicSleeveAspectRatio"
+                        )
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            CoverArtThumb(
-                                artworkPath = song.artworkPath,
-                                hue = song.hue,
-                                size = 290.dp,
-                                cornerRadius = 30.dp,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            val maxStageW = minOf(maxWidth, 324.dp)
+                            val maxStageH = if (maxStageW < 240.dp) 204.dp else 296.dp
+                            val targetW = minOf(maxStageW, maxStageH * animatedFrameRatio)
+                            val targetH = targetW / animatedFrameRatio
+
+                            Box(
+                                modifier = Modifier
+                                    .size(width = targetW, height = targetH)
+                                    .graphicsLayer {
+                                        scaleX = artScale
+                                        scaleY = artScale
+                                    }
+                                    .shadow(
+                                        elevation = if (isPlaying) 24.dp else 10.dp,
+                                        shape = RoundedCornerShape(28.dp),
+                                        ambientColor = skinPal.accent.copy(alpha = 0.55f),
+                                        spotColor = skinPal.accent.copy(alpha = 0.45f)
+                                    )
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .border(
+                                        width = 1.25.dp,
+                                        brush = Brush.linearGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.45f),
+                                                skinPal.accent.copy(alpha = 0.42f),
+                                                skinPal.secondary.copy(alpha = 0.25f)
+                                            )
+                                        ),
+                                        shape = RoundedCornerShape(28.dp)
+                                    )
+                            ) {
+                                // Subtle blurred edge aura only if extreme panorama/portrait exceeds frame bounds
+                                if ((rawRatio < 0.60f || rawRatio > 1.85f) && !song.artworkPath.isNullOrBlank()) {
+                                    CoverArtThumb(
+                                        artworkPath = song.artworkPath,
+                                        hue = song.hue,
+                                        size = targetW,
+                                        cornerRadius = 28.dp,
+                                        contentScale = ContentScale.Crop,
+                                        trimLetterbox = true,
+                                        fillContainer = true,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .alpha(0.45f)
+                                            .tewwOpticalBlur(radiusDp = 18f)
+                                    )
+                                }
+                                CoverArtThumb(
+                                    artworkPath = song.artworkPath,
+                                    hue = song.hue,
+                                    size = targetW,
+                                    cornerRadius = 28.dp,
+                                    contentScale = ContentScale.Fit,
+                                    trimLetterbox = true,
+                                    fillContainer = true,
+                                    onImageAspectRatio = { measuredRatio = it },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }
@@ -535,10 +598,21 @@ fun SkinArtworkStage(
         }
 
         PlayerSkinId.EDITORIAL_MONO -> {
-            // Swiss Gallery hairline-framed square artwork with technical catalog index
+            // Swiss Gallery hairline-framed adaptive artwork with technical catalog index
+            val cachedMonoRatio = rememberArtworkAspectRatio(song.artworkPath)
+            var measuredMonoRatio by remember(song.id, song.artworkPath) {
+                mutableStateOf<Float?>(null)
+            }
+            val monoRawRatio = (measuredMonoRatio ?: cachedMonoRatio).coerceIn(0.60f, 1.85f)
+            val monoFrameRatio by animateFloatAsState(
+                targetValue = monoRawRatio,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "editorialMonoRatio"
+            )
             Column(
-                modifier = modifier.widthIn(max = 276.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = modifier.widthIn(max = 304.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -555,20 +629,32 @@ fun SkinArtworkStage(
                         color = skinPal.textPrimary
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .border(1.dp, skinPal.textPrimary.copy(alpha = 0.72f))
-                        .padding(8.dp)
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    CoverArtThumb(
-                        artworkPath = song.artworkPath,
-                        hue = song.hue,
-                        size = 260.dp,
-                        cornerRadius = 0.dp,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    val maxStageW = minOf(maxWidth, 304.dp)
+                    val maxStageH = if (maxStageW < 230.dp) 196.dp else 284.dp
+                    val targetW = minOf(maxStageW, maxStageH * monoFrameRatio)
+                    val targetH = targetW / monoFrameRatio
+                    Box(
+                        modifier = Modifier
+                            .size(width = targetW, height = targetH)
+                            .border(1.dp, skinPal.textPrimary.copy(alpha = 0.72f))
+                            .padding(8.dp)
+                    ) {
+                        CoverArtThumb(
+                            artworkPath = song.artworkPath,
+                            hue = song.hue,
+                            size = targetW,
+                            cornerRadius = 0.dp,
+                            contentScale = ContentScale.Fit,
+                            trimLetterbox = true,
+                            fillContainer = true,
+                            onImageAspectRatio = { measuredMonoRatio = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
