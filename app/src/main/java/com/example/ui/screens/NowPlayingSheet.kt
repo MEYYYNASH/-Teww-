@@ -928,9 +928,9 @@ fun NowPlayingSheet(
                             }
 
                             if (isCompactHeight) {
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                             } else {
-                                Spacer(modifier = Modifier.weight(if (skin == PlayerSkinId.FULL_BLEED) 1.0f else 0.72f))
+                                Spacer(modifier = Modifier.weight(if (skin == PlayerSkinId.FULL_BLEED) 0.90f else 0.32f))
                             }
 
                             // Skin-tailored Artwork / Vinyl Turntable / Arch Portrait Stage
@@ -947,9 +947,9 @@ fun NowPlayingSheet(
                             }
 
                             if (isCompactHeight) {
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                             } else if (skin != PlayerSkinId.FULL_BLEED) {
-                                Spacer(modifier = Modifier.weight(0.46f))
+                                Spacer(modifier = Modifier.weight(0.28f))
                             }
 
                             // Live Synced Lyric Ticker (with optional inline Khmer translation preview!)
@@ -1160,7 +1160,11 @@ fun NowPlayingSheet(
                                         }
                                     )
                             ) {
-                            if (preferences.visualizerEnabled) {
+                            AnimatedVisibility(
+                                visible = preferences.visualizerEnabled && playbackState.isPlaying,
+                                enter = fadeIn(tween(180)) + expandVertically(),
+                                exit = fadeOut(tween(150)) + shrinkVertically()
+                            ) {
                                 LiveSpectrumVisualizer(
                                     spectrumFrame = spectrumFrame,
                                     skin = skin,

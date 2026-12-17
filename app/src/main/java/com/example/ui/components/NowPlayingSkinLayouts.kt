@@ -2,6 +2,9 @@ package com.example.ui.components
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -436,9 +439,14 @@ fun SkinArtworkStage(
                             contentAlignment = Alignment.Center
                         ) {
                             val maxStageW = minOf(maxWidth, 324.dp)
-                            val maxStageH = if (maxStageW < 240.dp) 204.dp else 296.dp
+                            val maxStageH = if (maxStageW < 240.dp) 210.dp else 316.dp
                             val targetW = minOf(maxStageW, maxStageH * animatedFrameRatio)
                             val targetH = targetW / animatedFrameRatio
+                            val shadowColor = if (skinPal.isDarkCanvas) {
+                                Color.Black.copy(alpha = 0.45f)
+                            } else {
+                                Color.Black.copy(alpha = 0.14f)
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -448,19 +456,23 @@ fun SkinArtworkStage(
                                         scaleY = artScale
                                     }
                                     .shadow(
-                                        elevation = if (isPlaying) 24.dp else 10.dp,
+                                        elevation = if (skinPal.isDarkCanvas) {
+                                            if (isPlaying) 18.dp else 8.dp
+                                        } else {
+                                            4.dp
+                                        },
                                         shape = RoundedCornerShape(28.dp),
-                                        ambientColor = skinPal.accent.copy(alpha = 0.55f),
-                                        spotColor = skinPal.accent.copy(alpha = 0.45f)
+                                        ambientColor = shadowColor,
+                                        spotColor = shadowColor
                                     )
                                     .clip(RoundedCornerShape(28.dp))
                                     .border(
-                                        width = 1.25.dp,
+                                        width = 1.dp,
                                         brush = Brush.linearGradient(
                                             listOf(
-                                                Color.White.copy(alpha = 0.45f),
-                                                skinPal.accent.copy(alpha = 0.42f),
-                                                skinPal.secondary.copy(alpha = 0.25f)
+                                                Color.White.copy(alpha = if (skinPal.isDarkCanvas) 0.36f else 0.72f),
+                                                skinPal.accent.copy(alpha = 0.24f),
+                                                Color.Black.copy(alpha = if (skinPal.isDarkCanvas) 0.22f else 0.08f)
                                             )
                                         ),
                                         shape = RoundedCornerShape(28.dp)
@@ -487,7 +499,7 @@ fun SkinArtworkStage(
                                     hue = song.hue,
                                     size = targetW,
                                     cornerRadius = 28.dp,
-                                    contentScale = ContentScale.Fit,
+                                    contentScale = if (rawRatio in 0.60f..1.85f) ContentScale.Crop else ContentScale.Fit,
                                     trimLetterbox = true,
                                     fillContainer = true,
                                     onImageAspectRatio = { measuredRatio = it },
@@ -603,7 +615,8 @@ fun SkinArtworkStage(
             var measuredMonoRatio by remember(song.id, song.artworkPath) {
                 mutableStateOf<Float?>(null)
             }
-            val monoRawRatio = (measuredMonoRatio ?: cachedMonoRatio).coerceIn(0.60f, 1.85f)
+            val unclampedMonoRatio = (measuredMonoRatio ?: cachedMonoRatio).coerceIn(0.45f, 2.25f)
+            val monoRawRatio = unclampedMonoRatio.coerceIn(0.60f, 1.85f)
             val monoFrameRatio by animateFloatAsState(
                 targetValue = monoRawRatio,
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -648,7 +661,7 @@ fun SkinArtworkStage(
                             hue = song.hue,
                             size = targetW,
                             cornerRadius = 0.dp,
-                            contentScale = ContentScale.Fit,
+                            contentScale = if (unclampedMonoRatio in 0.60f..1.85f) ContentScale.Crop else ContentScale.Fit,
                             trimLetterbox = true,
                             fillContainer = true,
                             onImageAspectRatio = { measuredMonoRatio = it },
@@ -796,7 +809,11 @@ fun SidewaysStudioPlayerLayout(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (visualizerEnabled) {
+            AnimatedVisibility(
+                visible = visualizerEnabled && playbackState.isPlaying,
+                enter = fadeIn(tween(180)) + expandVertically(),
+                exit = fadeOut(tween(150)) + shrinkVertically()
+            ) {
                 LiveSpectrumVisualizer(
                     spectrumFrame = spectrumFrame,
                     skin = skin,

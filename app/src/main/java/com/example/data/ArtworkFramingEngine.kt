@@ -27,7 +27,7 @@ object ArtworkFramingEngine {
     private val aspectRatioCache = ConcurrentHashMap<String, Float>()
 
     val BorderlessTransformation: Transformation = object : Transformation {
-        override val cacheKey: String = "teww_borderless_art_v3"
+        override val cacheKey: String = "teww_borderless_art_v4"
 
         override suspend fun transform(input: Bitmap, size: Size): Bitmap {
             return trimLetterboxAndPillarbox(input)
@@ -36,8 +36,13 @@ object ArtworkFramingEngine {
 
     /**
      * Pure pixel-array detector suitable for both Android Bitmaps and fast JVM unit tests.
-     * Runs up to 2 passes so two-stage borders (e.g. outer black top/bottom bars + inner grey
-     * left/right pillarboxes from YouTube video frames) are both stripped cleanly.
+     *
+     * Key safeguards against false cropping of dark/grayscale photos:
+     * 1) Requires paired opposite neutral bars of matching color & rough symmetry
+     *    (prevents dark hair/ground at the bottom of a B&W photo from being cropped).
+     * 2) Axis isolation across the 2 passes: if Pass 1 trims horizontal letterboxes (top+bottom),
+     *    Pass 2 only scans vertical pillarboxes (left+right), never re-cutting the already-trimmed axis.
+     * 3) Strict per-row/column flatness check (94% inliers within +-18 RGB of edge anchor).
      *
      * Returns `[left, top, right, bottom]` in pixel coordinates.
      */
@@ -58,76 +63,87 @@ object ArtworkFramingEngine {
         val minRemainW = (width * 0.45f).toInt().coerceAtLeast(16)
         val minRemainH = (height * 0.45f).toInt().coerceAtLeast(16)
 
+        var verticalLocked = false
+        var horizontalLocked = false
+
         repeat(2) { passIndex ->
             val curW = right - left
             val curH = bottom - top
             if (curW <= minRemainW || curH <= minRemainH) return@repeat
 
-            val maxTrimV = ((curH * if (passIndex == 0) 0.28f else 0.22f).toInt()).coerceAtLeast(0)
-            val maxTrimH = ((curW * if (passIndex == 0) 0.28f else 0.22f).toInt()).coerceAtLeast(0)
+            val maxTrimV = ((curH * if (passIndex == 0) 0.26f else 0.22f).toInt()).coerceAtLeast(0)
+            val maxTrimH = ((curW * if (passIndex == 0) 0.26f else 0.22f).toInt()).coerceAtLeast(0)
 
-            var nextTop = top
-            var nextBottom = bottom
-            var nextLeft = left
-            var nextRight = right
+            var trimmedVThisPass = false
+            var trimmedHThisPass = false
 
-            // Top bar scan
-            val topAnchor = sampleRowAnchor(pixels, width, nextTop, nextLeft, nextRight)
-            if (topAnchor != null) {
-                var y = nextTop
-                val limit = (nextTop + maxTrimV).coerceAtMost(nextBottom - minRemainH)
-                while (y < limit && isRowUniformNeutral(pixels, width, y, nextLeft, nextRight, topAnchor)) {
-                    y++
+            // Horizontal letterbox scan (Top + Bottom pair)
+            if (!verticalLocked) {
+                val topAnchor = sampleRowAnchor(pixels, width, top, left, right)
+                val bottomAnchor = sampleRowAnchor(pixels, width, bottom - 1, left, right)
+                if (topAnchor != null && bottomAnchor != null && anchorsMatch(topAnchor, bottomAnchor, 18)) {
+                    var yTop = top
+                    val topLimit = (top + maxTrimV).coerceAtMost(bottom - minRemainH)
+                    while (yTop < topLimit && isRowUniformNeutral(pixels, width, yTop, left, right, topAnchor)) {
+                        yTop++
+                    }
+
+                    var yBot = bottom - 1
+                    val botLimit = (bottom - 1 - maxTrimV).coerceAtLeast(yTop + minRemainH)
+                    while (yBot > botLimit && isRowUniformNeutral(pixels, width, yBot, left, right, bottomAnchor)) {
+                        yBot--
+                    }
+
+                    val topCut = yTop - top
+                    val botCut = (bottom - 1) - yBot
+                    val minAxisCut = (curH * 0.02f).toInt().coerceAtLeast(2)
+                    val symmetricEnough = topCut >= minAxisCut && botCut >= minAxisCut &&
+                        minOf(topCut, botCut) * 2.4f >= maxOf(topCut, botCut)
+
+                    if (symmetricEnough && ((yBot + 1) - yTop) >= minRemainH) {
+                        top = yTop
+                        bottom = yBot + 1
+                        trimmedVThisPass = true
+                        verticalLocked = true
+                    }
                 }
-                if (y - nextTop >= 2) nextTop = y
             }
 
-            // Bottom bar scan
-            val bottomAnchor = sampleRowAnchor(pixels, width, nextBottom - 1, nextLeft, nextRight)
-            if (bottomAnchor != null) {
-                var y = nextBottom - 1
-                val limit = (nextBottom - 1 - maxTrimV).coerceAtLeast(nextTop + minRemainH)
-                while (y > limit && isRowUniformNeutral(pixels, width, y, nextLeft, nextRight, bottomAnchor)) {
-                    y--
+            // Vertical pillarbox scan (Left + Right pair)
+            if (!horizontalLocked) {
+                val curTop = top
+                val curBottom = bottom
+                val leftAnchor = sampleColAnchor(pixels, width, left, curTop, curBottom)
+                val rightAnchor = sampleColAnchor(pixels, width, right - 1, curTop, curBottom)
+                if (leftAnchor != null && rightAnchor != null && anchorsMatch(leftAnchor, rightAnchor, 18)) {
+                    var xLeft = left
+                    val leftLimit = (left + maxTrimH).coerceAtMost(right - minRemainW)
+                    while (xLeft < leftLimit && isColUniformNeutral(pixels, width, xLeft, curTop, curBottom, leftAnchor)) {
+                        xLeft++
+                    }
+
+                    var xRight = right - 1
+                    val rightLimit = (right - 1 - maxTrimH).coerceAtLeast(xLeft + minRemainW)
+                    while (xRight > rightLimit && isColUniformNeutral(pixels, width, xRight, curTop, curBottom, rightAnchor)) {
+                        xRight--
+                    }
+
+                    val leftCut = xLeft - left
+                    val rightCut = (right - 1) - xRight
+                    val minAxisCut = (curW * 0.02f).toInt().coerceAtLeast(2)
+                    val symmetricEnough = leftCut >= minAxisCut && rightCut >= minAxisCut &&
+                        minOf(leftCut, rightCut) * 2.4f >= maxOf(leftCut, rightCut)
+
+                    if (symmetricEnough && ((xRight + 1) - xLeft) >= minRemainW) {
+                        left = xLeft
+                        right = xRight + 1
+                        trimmedHThisPass = true
+                        horizontalLocked = true
+                    }
                 }
-                if ((nextBottom - 1) - y >= 2) nextBottom = y + 1
             }
 
-            // Left bar scan
-            val leftAnchor = sampleColAnchor(pixels, width, nextLeft, nextTop, nextBottom)
-            if (leftAnchor != null) {
-                var x = nextLeft
-                val limit = (nextLeft + maxTrimH).coerceAtMost(nextRight - minRemainW)
-                while (x < limit && isColUniformNeutral(pixels, width, x, nextTop, nextBottom, leftAnchor)) {
-                    x++
-                }
-                if (x - nextLeft >= 2) nextLeft = x
-            }
-
-            // Right bar scan
-            val rightAnchor = sampleColAnchor(pixels, width, nextRight - 1, nextTop, nextBottom)
-            if (rightAnchor != null) {
-                var x = nextRight - 1
-                val limit = (nextRight - 1 - maxTrimH).coerceAtLeast(nextLeft + minRemainW)
-                while (x > limit && isColUniformNeutral(pixels, width, x, nextTop, nextBottom, rightAnchor)) {
-                    x--
-                }
-                if ((nextRight - 1) - x >= 2) nextRight = x + 1
-            }
-
-            // Apply only if meaningful trim (>1.5% on at least one axis) and safe remaining area
-            val vChanged = (nextTop - top) + (bottom - nextBottom) >= (curH * 0.02f).toInt().coerceAtLeast(2)
-            val hChanged = (nextLeft - left) + (right - nextRight) >= (curW * 0.02f).toInt().coerceAtLeast(2)
-
-            if (vChanged && (nextBottom - nextTop) >= minRemainH) {
-                top = nextTop
-                bottom = nextBottom
-            }
-            if (hChanged && (nextRight - nextLeft) >= minRemainW) {
-                left = nextLeft
-                right = nextRight
-            }
-            if (!vChanged && !hChanged) return@repeat
+            if (!trimmedVThisPass && !trimmedHThisPass) return@repeat
         }
 
         return intArrayOf(left, top, right, bottom)
@@ -186,7 +202,7 @@ object ArtworkFramingEngine {
         }
         val file = File(artworkPath)
         if (!file.exists()) return null
-        val cacheKey = "${file.absolutePath}:${file.lastModified()}:${file.length()}"
+        val cacheKey = "${file.absolutePath}:${file.lastModified()}:${file.length()}:v4"
         aspectRatioCache[cacheKey]?.let { return it }
 
         val ratio = runCatching {
@@ -214,6 +230,9 @@ object ArtworkFramingEngine {
         }
         return ratio
     }
+
+    private fun anchorsMatch(a: IntArray, b: IntArray, tol: Int): Boolean =
+        abs(a[0] - b[0]) <= tol && abs(a[1] - b[1]) <= tol && abs(a[2] - b[2]) <= tol
 
     private fun sampleRowAnchor(
         pixels: IntArray,
@@ -293,14 +312,14 @@ object ArtworkFramingEngine {
             val g = (p ushr 8) and 0xFF
             val b = p and 0xFF
             if (isNeutralBarColor(r, g, b) &&
-                abs(r - anchor[0]) <= 26 &&
-                abs(g - anchor[1]) <= 26 &&
-                abs(b - anchor[2]) <= 26
+                abs(r - anchor[0]) <= 18 &&
+                abs(g - anchor[1]) <= 18 &&
+                abs(b - anchor[2]) <= 18
             ) {
                 matches++
             }
         }
-        return matches >= (count * 0.90f).toInt()
+        return matches >= (count * 0.94f).toInt()
     }
 
     private fun isColUniformNeutral(
@@ -325,20 +344,20 @@ object ArtworkFramingEngine {
             val g = (p ushr 8) and 0xFF
             val b = p and 0xFF
             if (isNeutralBarColor(r, g, b) &&
-                abs(r - anchor[0]) <= 26 &&
-                abs(g - anchor[1]) <= 26 &&
-                abs(b - anchor[2]) <= 26
+                abs(r - anchor[0]) <= 18 &&
+                abs(g - anchor[1]) <= 18 &&
+                abs(b - anchor[2]) <= 18
             ) {
                 matches++
             }
         }
-        return matches >= (count * 0.90f).toInt()
+        return matches >= (count * 0.94f).toInt()
     }
 
     private fun isNeutralBarColor(r: Int, g: Int, b: Int): Boolean {
         val chroma = maxOf(r, g, b) - minOf(r, g, b)
         val luma = (r * 299 + g * 587 + b * 114) / 1000
-        return chroma <= 26 && (luma <= 95 || luma >= 232)
+        return chroma <= 22 && (luma <= 95 || luma >= 234)
     }
 }
 

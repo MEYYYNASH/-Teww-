@@ -1214,13 +1214,20 @@ fun CoverArtThumb(
     val c = LocalTewwColors.current
     val context = LocalContext.current
     val shape = RoundedCornerShape(cornerRadius)
+    val hasArtwork = !artworkPath.isNullOrBlank()
     val stops = remember(hue, c.isDark) { coverGradientForHue(hue, c.isDark) }
 
     Box(
         modifier = modifier
             .then(if (fillContainer) Modifier else Modifier.size(size))
             .clip(shape)
-            .background(Brush.linearGradient(colors = stops)),
+            .then(
+                if (hasArtwork) {
+                    Modifier.background(Color.Transparent)
+                } else {
+                    Modifier.background(Brush.linearGradient(colors = stops))
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (!artworkPath.isNullOrBlank()) {

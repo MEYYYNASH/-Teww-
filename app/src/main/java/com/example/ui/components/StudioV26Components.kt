@@ -84,17 +84,17 @@ fun LiveSpectrumVisualizer(
     compact: Boolean = false
 ) {
     val bands = spectrumFrame.bands
-    val barCount = if (compact) 12 else bands.size.coerceAtLeast(16)
+    val barCount = if (compact) 24 else bands.size.coerceAtLeast(24)
     val active = spectrumFrame.isActive && !reduceMotion
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (compact) 18.dp else 26.dp)
+            .height(if (compact) 16.dp else 24.dp)
             .testTag("live_spectrum_visualizer")
     ) {
         val gap = if (compact) 3.dp.toPx() else 3.5.dp.toPx()
-        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2.dp.toPx())
+        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceIn(1.5.dp.toPx(), 3.5.dp.toPx())
         val totalUsedWidth = barWidth * barCount + gap * (barCount - 1)
         val startX = (size.width - totalUsedWidth) / 2f
 
@@ -105,7 +105,7 @@ fun LiveSpectrumVisualizer(
             } else {
                 0.10f
             }
-            val barH = (size.height * rawLevel).coerceAtLeast(3.dp.toPx())
+            val barH = (size.height * rawLevel).coerceAtLeast(2.dp.toPx())
             val x = startX + i * (barWidth + gap)
             val top = size.height - barH
 

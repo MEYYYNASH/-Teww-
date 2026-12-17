@@ -722,6 +722,31 @@ class ExampleUnitTest {
         assertEquals(w, cleanBounds[2])
         assertEquals(h, cleanBounds[3])
 
+        // 3) Monochrome portrait with bright sky top (y in 12..65) and dark hair/shadow bottom (y in 66..87)
+        //    wrapped in black top/bottom bars + grey left/right bars must NOT over-crop bottom hair!
+        val bwPortrait = IntArray(w * h) { idx ->
+            val x = idx % w
+            val y = idx / w
+            when {
+                y < 12 || y >= 88 -> 0xFF000000.toInt()
+                x < 14 || x >= 86 -> 0xFF333333.toInt()
+                y < 66 -> {
+                    val v = (170 + ((x * 3 + y * 5) % 45)).coerceIn(0, 255)
+                    (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                }
+                else -> {
+                    val v = 10 + ((x + y) % 10)
+                    (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                }
+            }
+        }
+        val bwBounds = ArtworkFramingEngine.detectContentBoundsFromPixels(bwPortrait, w, h)
+        assertEquals(14, bwBounds[0])
+        assertEquals(12, bwBounds[1])
+        assertEquals(86, bwBounds[2])
+        assertEquals(88, bwBounds[3])
+
+        assertTrue(GitHubUpdateChecker.isNewerVersion("3.0.0-beta.1", "2.10.0"))
         assertTrue(GitHubUpdateChecker.isNewerVersion("3.0.0", "2.10.0"))
     }
 }
