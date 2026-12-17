@@ -79,6 +79,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -805,10 +806,26 @@ fun NowPlayingSheet(
                         // dead bottom void; on compact/split-screen heights, stay safely scrollable.
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val isCompactHeight = maxHeight < 650.dp
+                            // The Tools drawer adds ~250dp of controls. On tall phones the deck is a
+                            // fixed-height column, so without scrolling the drawer's lower rows get
+                            // squeezed to zero height. Switch to scroll mode while it is open.
+                            val playerScrollState = rememberScrollState()
+                            var toolsScrollMode by remember { mutableStateOf(false) }
+                            LaunchedEffect(showToolsDrawer) {
+                                if (showToolsDrawer) {
+                                    toolsScrollMode = true
+                                    delay(240) // let the drawer's expand animation (220ms) finish
+                                    playerScrollState.animateScrollTo(playerScrollState.maxValue)
+                                } else {
+                                    playerScrollState.animateScrollTo(0)
+                                    toolsScrollMode = false
+                                }
+                            }
+                            val useScrollLayout = isCompactHeight || toolsScrollMode
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .then(if (isCompactHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                                    .then(if (useScrollLayout) Modifier.verticalScroll(playerScrollState) else Modifier)
                                     .padding(horizontal = 24.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
@@ -927,7 +944,7 @@ fun NowPlayingSheet(
                                 }
                             }
 
-                            if (isCompactHeight) {
+                            if (useScrollLayout) {
                                 Spacer(modifier = Modifier.height(10.dp))
                             } else {
                                 Spacer(modifier = Modifier.weight(if (skin == PlayerSkinId.FULL_BLEED) 0.90f else 0.32f))
@@ -946,7 +963,7 @@ fun NowPlayingSheet(
                                 )
                             }
 
-                            if (isCompactHeight) {
+                            if (useScrollLayout) {
                                 Spacer(modifier = Modifier.height(10.dp))
                             } else if (skin != PlayerSkinId.FULL_BLEED) {
                                 Spacer(modifier = Modifier.weight(0.28f))
